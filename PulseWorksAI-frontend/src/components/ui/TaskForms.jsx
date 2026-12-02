@@ -1,131 +1,230 @@
-import { useForm } from 'react-hook-form';
+import { useState } from "react"
+import { useForm } from "react-hook-form"
+import {
+    LayoutDashboard, ListChecks, ClipboardPlus, LogOut, Menu, ChevronLeft,
+    CheckCircle2, RotateCcw, Plus
+} from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 
-function TaskForms() {
-    const { register, handleSubmit, reset } = useForm();
+/*
+  Install once:  npm install react-hook-form
 
-    function onSubmit(data) {
-        console.log("New Task Created:", data);
-        reset();
+  Put these in /public:  logo.png, background2.jpg, task_form.jpg
+
+  Props (all optional):
+    onNavigate(id)  -> id is "dashboard" | "tasks" | "create"
+    onLogout()
+*/
+
+const EMPLOYEES = ["Iniya", "Rohith", "Meera", "Arjun"]
+const PRIORITIES = ["Low", "Medium", "High"]
+const STATUSES = ["Pending", "In Progress", "Completed"]
+
+const fmt = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+const today = fmt(new Date())
+
+const inputCls = "h-12 w-full rounded-xl border border-[#D8C2D6] bg-white px-4 text-sm text-[#1F1220] outline-none placeholder:text-[#7D557A]/50 focus:border-[#8A5F88] focus:ring-2 focus:ring-[#C89BC0]/50"
+const errCls = "text-xs font-medium text-[#B83A7A]"
+
+const nav = [
+    ["dashboard", "Dashboard", LayoutDashboard],
+    ["tasks", "Task management", ListChecks],
+    ["create", "Create task", ClipboardPlus]
+]
+
+export default function TaskFormPage({ onNavigate, onLogout }) {
+    const [navOpen, setNavOpen] = useState(false)
+    const [created, setCreated] = useState(null)
+
+    const {
+        register,
+        handleSubmit,
+        reset,
+        formState: { errors, isSubmitting }
+    } = useForm({
+        defaultValues: {
+            title: "",
+            description: "",
+            assignedEmployee: "",
+            priority: "Medium",
+            dueDate: "",
+            status: "Pending"
+        }
+    })
+
+    // runs only when every field is valid
+    const onSubmit = (data) => {
+        console.log("New task submitted:", data)
+        setCreated(data.title)
+        reset()
     }
 
+    const go = (id) => { onNavigate?.(id); setNavOpen(false) }
+
     return (
-        <div className="min-h-screen flex justify-center items-center bg-[#BE9877] p-6">
+        <div className="flex min-h-screen gap-3 bg-cover bg-fixed bg-center p-3 text-[#1F1220]" style={{ backgroundImage: "url(/background2.jpg), linear-gradient(180deg,#E6DCEF,#C7B3DC)" }}>
 
-            {/* Form Card */}
-            <div className="w-full max-w-lg bg-[#F5E8D8] border border-[#9B6A45] rounded-2xl shadow-xl p-8">
+            {navOpen && <div className="fixed inset-0 z-30 bg-black/60 md:hidden" onClick={() => setNavOpen(false)} />}
 
-                {/* Heading */}
-                <h1 className="text-3xl font-bold text-[#4E2A16] text-center mb-2">
-                    Create New Task
-                </h1>
+            {/* SIDEBAR: icon rail that opens on click */}
+            <aside className={`fixed left-3 top-3 z-40 flex h-[calc(100vh-1.5rem)] flex-col rounded-3xl border border-white/10 bg-[#120A13]/95 p-3 text-[#EFE4EC] backdrop-blur-xl transition-all duration-300 md:sticky ${navOpen ? "w-60 translate-x-0" : "w-[72px] -translate-x-[120%] md:translate-x-0"}`}>
+                <div className={`flex items-center ${navOpen ? "justify-between" : "justify-center"}`}>
+                    {navOpen ? (
+                        <>
+                            <span className="flex items-center gap-2 pl-1">
+                                <img src="/logo.png" alt="" className="h-9 w-9 object-contain" />
+                                <span className="font-bold">Pulse<span className="text-[#C89BC0]">Works-AI</span></span>
+                            </span>
+                            <button onClick={() => setNavOpen(false)} aria-label="Close menu" className="rounded-xl p-2 text-[#B898B6] hover:bg-white/10"><ChevronLeft size={18} /></button>
+                        </>
+                    ) : (
+                        <button onClick={() => setNavOpen(true)} aria-label="Open menu" className="rounded-xl p-2.5 hover:bg-white/10"><Menu size={20} /></button>
+                    )}
+                </div>
+                <nav className="mt-8 flex flex-col gap-2">
+                    {nav.map(([id, label, Icon]) => (
+                        <button key={id} onClick={() => go(id)} title={label} className={`flex items-center gap-3 rounded-2xl p-3 text-sm font-medium transition ${navOpen ? "" : "justify-center"} ${id === "create" ? "bg-[#C89BC0] text-[#1A0F1B]" : "text-[#EFE4EC]/70 hover:bg-white/10"}`}>
+                            <Icon size={20} className="shrink-0" />{navOpen && label}
+                        </button>
+                    ))}
+                </nav>
+                <button onClick={onLogout} title="Log out" className={`mt-auto flex items-center gap-3 rounded-2xl p-3 text-sm font-medium text-[#EFE4EC]/70 transition hover:bg-white/10 ${navOpen ? "" : "justify-center"}`}>
+                    <LogOut size={20} className="shrink-0" />{navOpen && "Log out"}
+                </button>
+            </aside>
 
-                <p className="text-[#6E3511] text-center mb-6">
-                    Assign and manage your team tasks
-                </p>
+            {/* MAIN */}
+            <main className="min-w-0 flex-1 px-1 py-1 sm:px-3">
 
-                <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-5">
-
-                    {/* Task Title */}
-                    <div className="flex flex-col gap-2">
-                        <label className="font-semibold text-[#4E2A16]">
-                            Task Title
-                        </label>
-
-                        <input
-                            type="text"
-                            placeholder="Enter task title"
-                            {...register("title")}
-                            className="w-full border border-[#C49A76] rounded-lg p-3 bg-white focus:outline-none focus:ring-2 focus:ring-[#6E3511]"
-                        />
+                <div className="mb-5 flex items-center gap-3">
+                    <button onClick={() => setNavOpen(true)} aria-label="Open menu" className="rounded-xl border border-white/70 bg-white/60 p-2.5 md:hidden"><Menu size={18} /></button>
+                    <div>
+                        <h1 className="text-3xl font-semibold">Create New Task</h1>
+                        <p className="text-sm text-[#6B4A6C]">Fill in the details and assign it to a teammate</p>
                     </div>
+                </div>
 
-                    {/* Description */}
-                    <div className="flex flex-col gap-2">
-                        <label className="font-semibold text-[#4E2A16]">
-                            Description
-                        </label>
+                <div className="grid gap-3 lg:grid-cols-[1.1fr_1fr]">
 
-                        <textarea
-                            placeholder="Describe the task..."
-                            rows="4"
-                            {...register("description")}
-                            className="w-full border border-[#C49A76] rounded-lg p-3 bg-white resize-none focus:outline-none focus:ring-2 focus:ring-[#6E3511]"
-                        />
+                    {/* FORM (left) */}
+                    <form onSubmit={handleSubmit(onSubmit)} noValidate className="rounded-3xl border border-white/70 bg-[#F3EAF1]/95 p-6 shadow-xl shadow-[#6B4A6C]/15 sm:p-8">
+
+                        {created && (
+                            <div className="mb-5 flex items-center gap-2 rounded-xl bg-[#2B1A2D] px-4 py-3 text-sm text-[#EFE4EC]">
+                                <CheckCircle2 size={18} className="text-[#C89BC0]" />
+                                “{created}” created. Check the browser console for the submitted data.
+                            </div>
+                        )}
+
+                        <div className="flex flex-col gap-5">
+
+                            {/* TITLE */}
+                            <div className="grid gap-2">
+                                <Label htmlFor="title" className="text-[#1F1220]">Task Title</Label>
+                                <Input
+                                    id="title"
+                                    type="text"
+                                    placeholder="Enter the task name"
+                                    className={inputCls}
+                                    {...register("title", {
+                                        required: "Task title is required",
+                                        minLength: { value: 3, message: "Use at least 3 characters" }
+                                    })}
+                                />
+                                {errors.title && <p className={errCls}>{errors.title.message}</p>}
+                            </div>
+
+                            {/* DESCRIPTION */}
+                            <div className="grid gap-2">
+                                <Label htmlFor="description" className="text-[#1F1220]">Description</Label>
+                                <textarea
+                                    id="description"
+                                    rows={4}
+                                    placeholder="Write a brief description of the task"
+                                    className={`${inputCls} h-auto resize-none py-3`}
+                                    {...register("description", {
+                                        required: "Description is required",
+                                        maxLength: { value: 300, message: "Keep it under 300 characters" }
+                                    })}
+                                />
+                                {errors.description && <p className={errCls}>{errors.description.message}</p>}
+                            </div>
+
+                            <div className="grid gap-5 sm:grid-cols-2">
+
+                                {/* ASSIGNED EMPLOYEE */}
+                                <div className="grid gap-2">
+                                    <Label htmlFor="assignedEmployee" className="text-[#1F1220]">Assigned Employee</Label>
+                                    <select id="assignedEmployee" className={inputCls} {...register("assignedEmployee", { required: "Please select an employee" })}>
+                                        <option value="">Select employee</option>
+                                        {EMPLOYEES.map((e) => <option key={e} value={e}>{e}</option>)}
+                                    </select>
+                                    {errors.assignedEmployee && <p className={errCls}>{errors.assignedEmployee.message}</p>}
+                                </div>
+
+                                {/* DUE DATE */}
+                                <div className="grid gap-2">
+                                    <Label htmlFor="dueDate" className="text-[#1F1220]">Due Date</Label>
+                                    <input
+                                        id="dueDate"
+                                        type="date"
+                                        min={today}
+                                        className={inputCls}
+                                        {...register("dueDate", {
+                                            required: "Due date is required",
+                                            validate: (v) => v >= today || "Due date can't be in the past"
+                                        })}
+                                    />
+                                    {errors.dueDate && <p className={errCls}>{errors.dueDate.message}</p>}
+                                </div>
+                            </div>
+
+                            {/* PRIORITY (radio buttons) */}
+                            <div className="grid gap-2">
+                                <Label className="text-[#1F1220]">Priority</Label>
+                                <div className="grid grid-cols-3 gap-2">
+                                    {PRIORITIES.map((p) => (
+                                        <label key={p} className="cursor-pointer">
+                                            <input type="radio" value={p} className="peer sr-only" {...register("priority", { required: true })} />
+                                            <span className="flex h-12 items-center justify-center rounded-xl border border-[#D8C2D6] bg-white text-sm font-medium text-[#6B4A6C] transition peer-checked:border-[#2B1A2D] peer-checked:bg-[#2B1A2D] peer-checked:text-[#EFE4EC] peer-focus-visible:ring-2 peer-focus-visible:ring-[#C89BC0]">{p}</span>
+                                        </label>
+                                    ))}
+                                </div>
+                            </div>
+
+                            {/* STATUS */}
+                            <div className="grid gap-2">
+                                <Label htmlFor="status" className="text-[#1F1220]">Task Status</Label>
+                                <select id="status" className={inputCls} {...register("status", { required: "Please select a status" })}>
+                                    {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+                                </select>
+                                {errors.status && <p className={errCls}>{errors.status.message}</p>}
+                            </div>
+
+                            {/* BUTTONS */}
+                            <div className="mt-1 flex flex-wrap gap-3">
+                                <Button type="submit" disabled={isSubmitting} className="h-12 flex-1 rounded-xl bg-[#2B1A2D] font-medium text-[#F7F1F6] shadow-lg shadow-[#2B1A2D]/20 transition hover:bg-[#6B4A6C]">
+                                    <Plus size={18} /> Create Task
+                                </Button>
+                                <Button type="button" variant="outline" onClick={() => { reset(); setCreated(null) }} className="h-12 rounded-xl border-[#D8C2D6] bg-white px-5 text-[#1F1220] hover:bg-[#F1E4EF] hover:text-[#1F1220]">
+                                    <RotateCcw size={16} /> Reset
+                                </Button>
+                            </div>
+                        </div>
+                    </form>
+
+                    {/* PICTURE (right) */}
+                    <div className="relative hidden min-h-[560px] overflow-hidden rounded-3xl border border-white/70 shadow-xl shadow-[#6B4A6C]/15 lg:block">
+                        <img src="/task_form.jpg" alt="Planning a task" className="absolute inset-0 h-full w-full object-cover" />
+                        <div className="absolute inset-x-5 bottom-5 rounded-2xl border border-white/70 bg-white/70 p-5 backdrop-blur-xl">
+                            <p className="text-xs font-semibold tracking-[3px] text-[#6B4A6C]">PLAN IT. ASSIGN IT. TRACK IT.</p>
+                            <p className="mt-2 text-xl font-semibold leading-snug text-[#1F1220]">Clear tasks keep the whole team moving in the same direction.</p>
+                        </div>
                     </div>
-
-                    {/* Assigned Employee */}
-                    <div className="flex flex-col gap-2">
-                        <label className="font-semibold text-[#4E2A16]">
-                            Assigned Employee
-                        </label>
-
-                        <input
-                            type="text"
-                            placeholder="Enter employee name"
-                            {...register("assignedEmployee")}
-                            className="w-full border border-[#C49A76] rounded-lg p-3 bg-white focus:outline-none focus:ring-2 focus:ring-[#6E3511]"
-                        />
-                    </div>
-
-                    {/* Priority */}
-                    <div className="flex flex-col gap-2">
-                        <label className="font-semibold text-[#4E2A16]">
-                            Priority
-                        </label>
-
-                        <select
-                            {...register("priority")}
-                            className="w-full border border-[#C49A76] rounded-lg p-3 bg-white focus:outline-none focus:ring-2 focus:ring-[#6E3511]"
-                        >
-                            <option value="">Select priority</option>
-                            <option value="Low">Low</option>
-                            <option value="Medium">Medium</option>
-                            <option value="High">High</option>
-                        </select>
-                    </div>
-
-                    {/* Due Date */}
-                    <div className="flex flex-col gap-2">
-                        <label className="font-semibold text-[#4E2A16]">
-                            Due Date
-                        </label>
-
-                        <input
-                            type="date"
-                            {...register("dueDate")}
-                            className="w-full border border-[#C49A76] rounded-lg p-3 bg-white focus:outline-none focus:ring-2 focus:ring-[#6E3511]"
-                        />
-                    </div>
-
-                    {/* Task Status */}
-                    <div className="flex flex-col gap-2">
-                        <label className="font-semibold text-[#4E2A16]">
-                            Task Status
-                        </label>
-
-                        <select
-                            {...register("status")}
-                            className="w-full border border-[#C49A76] rounded-lg p-3 bg-white focus:outline-none focus:ring-2 focus:ring-[#6E3511]"
-                        >
-                            <option value="">Select task status</option>
-                            <option value="Pending">Pending</option>
-                            <option value="In Progress">In Progress</option>
-                            <option value="Completed">Completed</option>
-                        </select>
-                    </div>
-
-                    {/* Submit Button */}
-                    <button
-                        type="submit"
-                        className="w-full bg-[#6E3511] text-[#F5E8D8] font-semibold py-3 rounded-lg hover:bg-[#4E2A16] transition duration-300 shadow-md"
-                    >
-                        Create Task
-                    </button>
-
-                </form>
-            </div>
+                </div>
+            </main>
         </div>
-    );
+    )
 }
-
-export default TaskForms;

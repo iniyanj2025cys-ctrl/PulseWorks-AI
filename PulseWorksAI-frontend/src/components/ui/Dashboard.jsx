@@ -7,6 +7,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Link } from "react-router-dom"
 
 /*
   PALETTE (black-to-plum background, light lilac cards)
@@ -287,7 +288,8 @@ export default function DashboardPage({ onLogout }) {
                         <h1 className="text-3xl font-semibold">{view === "dashboard" ? "Workspace Overview" : "Task management"}</h1>
                         <p className="text-sm text-[#6B4A6C]">{view === "dashboard" ? "Task statistics by status and priority" : "Create, edit, delete, assign and track tasks"}</p>
                     </div>
-                    <Button onClick={() => setModal({ id: null, form: { ...blank } })} className="h-11 rounded-full bg-[#2B1A2D] px-6 font-semibold text-[#F7F1F6] hover:bg-[#6B4A6C]"><Plus size={17} /> New task</Button>
+                    <Link to="/taskform" className="h-11 rounded-full bg-[#2B1A2D] px-7 font-semibold text-[#F7F1F6] hover:bg-[#6B4A6C]">New Task</Link>
+
                 </div>
 
                 {/* DASHBOARD */}
