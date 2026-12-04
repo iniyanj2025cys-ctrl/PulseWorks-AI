@@ -1,8 +1,9 @@
-import { useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { useNavigate, useSearchParams } from "react-router-dom"
 import { useForm } from "react-hook-form"
 import {
     LayoutDashboard, ListChecks, ClipboardPlus, LogOut, Menu, ChevronLeft,
-    CheckCircle2, RotateCcw, Plus
+    CheckCircle2, RotateCcw, Plus, Save, X, AlertCircle
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -13,17 +14,42 @@ import { Label } from "@/components/ui/label"
 
   Put these in /public:  logo.png, background2.jpg, task_form.jpg
 
-  Props (all optional):
-    onNavigate(id)  -> id is "dashboard" | "tasks" | "create"
-    onLogout()
+  Modes (no App.jsx change needed):
+    /taskform             -> create a task
+    /taskform?edit=<id>   -> edit that task (loaded from the backend)
+
+  Optional props still override the built-in behaviour:
+    taskId, onNavigate(id), onLogout(), onSaved(task)
 */
 
-const EMPLOYEES = ["Iniya", "Rohith", "Meera", "Arjun"]
+const API_URL = "http://localhost:3000/api"
+const REDIRECT_DELAY = 900 // ms before going to the task list after saving (set 0 to go instantly)
+
+// where each sidebar id goes (matches the routes in App.jsx)
+const PATHS = {
+    dashboard: "/dashboard",
+    tasks: "/task-management",
+    create: "/taskform",
+    employeeDashboard: "/employee-dashboard",
+    employee: "/employee",
+    login: "/login",
+}
+
+const FALLBACK_EMPLOYEES = ["Iniya", "Rohith", "Meera", "Arjun"]
 const PRIORITIES = ["Low", "Medium", "High"]
 const STATUSES = ["Pending", "In Progress", "Completed"]
 
 const fmt = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
 const today = fmt(new Date())
+
+const DEFAULTS = {
+    title: "",
+    description: "",
+    assignedEmployee: "",
+    priority: "Medium",
+    dueDate: "",
+    status: "Pending"
+}
 
 const inputCls = "h-12 w-full rounded-xl border border-[#D8C2D6] bg-white px-4 text-sm text-[#1F1220] outline-none placeholder:text-[#7D557A]/50 focus:border-[#8A5F88] focus:ring-2 focus:ring-[#C89BC0]/50"
 const errCls = "text-xs font-medium text-[#B83A7A]"
@@ -34,34 +60,164 @@ const nav = [
     ["create", "Create task", ClipboardPlus]
 ]
 
-export default function TaskFormPage({ onNavigate, onLogout }) {
+// token saved by the login page
+const getToken = () => {
+    try {
+        return localStorage.getItem("token") || sessionStorage.getItem("token")
+    } catch {
+        return null
+    }
+}
+const authHeaders = (extra = {}) => {
+    const token = getToken()
+    return { ...extra, ...(token ? { Authorization: `Bearer ${token}` } : {}) }
+}
+
+// turn a task from the API into form values
+const toFormValues = (t) => ({
+    title: t.title ?? "",
+    description: t.description ?? "",
+    assignedEmployee: t.assignedEmployee ?? "",
+    priority: t.priority ?? "Medium",
+    dueDate: t.dueDate ? String(t.dueDate).slice(0, 10) : "",
+    status: t.status ?? "Pending"
+})
+
+export default function TaskFormPage({ taskId: taskIdProp, onNavigate, onLogout, onSaved }) {
+    const navigate = useNavigate()
+    const [searchParams] = useSearchParams()
+
+    // edit mode when the URL has ?edit=<id> (or a taskId prop is passed)
+    const taskId = taskIdProp || searchParams.get("edit")
+    const isEdit = Boolean(taskId)
+
+    // built-in navigation (props override these if a parent passes them)
+    const goTo = onNavigate ?? ((id) => navigate(PATHS[id] || "/dashboard"))
+    const handleLogout = onLogout ?? (() => {
+        localStorage.clear()
+        sessionStorage.clear()
+        navigate("/login", { replace: true })
+    })
+
     const [navOpen, setNavOpen] = useState(false)
-    const [created, setCreated] = useState(null)
+    const [notice, setNotice] = useState("")
+    const [serverError, setServerError] = useState("")
+    const [employees, setEmployees] = useState(FALLBACK_EMPLOYEES)
+    const [loadedValues, setLoadedValues] = useState(null) // the task as last loaded/saved (edit mode)
+    const [loadingTask, setLoadingTask] = useState(false)
+    const redirectTimer = useRef(null)
 
     const {
         register,
         handleSubmit,
         reset,
         formState: { errors, isSubmitting }
-    } = useForm({
-        defaultValues: {
-            title: "",
-            description: "",
-            assignedEmployee: "",
-            priority: "Medium",
-            dueDate: "",
-            status: "Pending"
+    } = useForm({ defaultValues: DEFAULTS })
+
+    // clear a pending redirect if the page is left early
+    useEffect(() => () => clearTimeout(redirectTimer.current), [])
+
+    // make sure the currently assigned person is always in the dropdown
+    const employeeOptions = useMemo(() => {
+        const a = loadedValues?.assignedEmployee
+        return a && !employees.includes(a) ? [...employees, a] : employees
+    }, [employees, loadedValues])
+
+    // load employees from the backend for the dropdown
+    useEffect(() => {
+        const loadEmployees = async () => {
+            try {
+                const res = await fetch(`${API_URL}/employees`, { headers: authHeaders() })
+                if (!res.ok) throw new Error("Failed to load employees")
+                const data = await res.json()
+                if (Array.isArray(data) && data.length > 0) {
+                    setEmployees(data.map((e) => e.name))
+                }
+            } catch (error) {
+                console.error("Error loading employees, using fallback list:", error)
+            }
         }
-    })
+        loadEmployees()
+    }, [])
+
+    // EDIT MODE: fetch the task and fill the form
+    useEffect(() => {
+        setNotice("")
+        setServerError("")
+
+        if (!taskId) {
+            setLoadedValues(null)
+            reset(DEFAULTS)
+            return
+        }
+
+        let cancelled = false
+        const loadTask = async () => {
+            setLoadingTask(true)
+            try {
+                const res = await fetch(`${API_URL}/tasks/${taskId}`, { headers: authHeaders() })
+                if (res.status === 401) return handleLogout()
+                const body = await res.json().catch(() => ({}))
+                if (!res.ok) throw new Error(body.error || "Failed to load task")
+                if (!cancelled) setLoadedValues(toFormValues(body))
+            } catch (error) {
+                console.error("Error loading task:", error)
+                if (!cancelled) setServerError(error.message || "Could not load this task")
+            } finally {
+                if (!cancelled) setLoadingTask(false)
+            }
+        }
+        loadTask()
+        return () => { cancelled = true }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [taskId])
+
+    // fill the form once the task is loaded (runs after the dropdown has the assigned employee)
+    useEffect(() => {
+        if (loadedValues) reset(loadedValues)
+    }, [loadedValues, reset])
 
     // runs only when every field is valid
-    const onSubmit = (data) => {
-        console.log("New task submitted:", data)
-        setCreated(data.title)
-        reset()
+    const onSubmit = async (data) => {
+        setServerError("")
+        setNotice("")
+        try {
+            const res = await fetch(isEdit ? `${API_URL}/tasks/${taskId}` : `${API_URL}/tasks`, {
+                method: isEdit ? "PUT" : "POST",
+                headers: authHeaders({ "Content-Type": "application/json" }),
+                body: JSON.stringify(data)
+            })
+            if (res.status === 401) return handleLogout()
+            const body = await res.json().catch(() => ({}))
+            if (!res.ok) {
+                throw new Error(body.error || `Failed to ${isEdit ? "update" : "create"} task`)
+            }
+
+            const title = body.title || data.title
+            if (isEdit) {
+                setLoadedValues(toFormValues(body)) // Reset now returns to the saved version
+            } else {
+                reset(DEFAULTS)
+            }
+            setNotice(`“${title}” ${isEdit ? "updated" : "created"}. Taking you to the task list…`)
+            onSaved?.(body)
+
+            // go to the task list, where the new/updated task is shown
+            redirectTimer.current = setTimeout(() => goTo("tasks"), REDIRECT_DELAY)
+        } catch (error) {
+            console.error("Error saving task:", error)
+            setServerError(error.message || "Something went wrong. Please try again.")
+        }
     }
 
-    const go = (id) => { onNavigate?.(id); setNavOpen(false) }
+    const handleReset = () => {
+        reset(isEdit && loadedValues ? loadedValues : DEFAULTS)
+        setNotice("")
+        setServerError("")
+    }
+
+    const go = (id) => { goTo(id); setNavOpen(false) }
+    const activeNav = isEdit ? "tasks" : "create"
 
     return (
         <div className="flex min-h-screen gap-3 bg-cover bg-fixed bg-center p-3 text-[#1F1220]" style={{ backgroundImage: "url(/background2.jpg), linear-gradient(180deg,#E6DCEF,#C7B3DC)" }}>
@@ -85,12 +241,12 @@ export default function TaskFormPage({ onNavigate, onLogout }) {
                 </div>
                 <nav className="mt-8 flex flex-col gap-2">
                     {nav.map(([id, label, Icon]) => (
-                        <button key={id} onClick={() => go(id)} title={label} className={`flex items-center gap-3 rounded-2xl p-3 text-sm font-medium transition ${navOpen ? "" : "justify-center"} ${id === "create" ? "bg-[#C89BC0] text-[#1A0F1B]" : "text-[#EFE4EC]/70 hover:bg-white/10"}`}>
+                        <button key={id} onClick={() => go(id)} title={label} className={`flex items-center gap-3 rounded-2xl p-3 text-sm font-medium transition ${navOpen ? "" : "justify-center"} ${id === activeNav ? "bg-[#C89BC0] text-[#1A0F1B]" : "text-[#EFE4EC]/70 hover:bg-white/10"}`}>
                             <Icon size={20} className="shrink-0" />{navOpen && label}
                         </button>
                     ))}
                 </nav>
-                <button onClick={onLogout} title="Log out" className={`mt-auto flex items-center gap-3 rounded-2xl p-3 text-sm font-medium text-[#EFE4EC]/70 transition hover:bg-white/10 ${navOpen ? "" : "justify-center"}`}>
+                <button onClick={handleLogout} title="Log out" className={`mt-auto flex items-center gap-3 rounded-2xl p-3 text-sm font-medium text-[#EFE4EC]/70 transition hover:bg-white/10 ${navOpen ? "" : "justify-center"}`}>
                     <LogOut size={20} className="shrink-0" />{navOpen && "Log out"}
                 </button>
             </aside>
@@ -101,8 +257,10 @@ export default function TaskFormPage({ onNavigate, onLogout }) {
                 <div className="mb-5 flex items-center gap-3">
                     <button onClick={() => setNavOpen(true)} aria-label="Open menu" className="rounded-xl border border-white/70 bg-white/60 p-2.5 md:hidden"><Menu size={18} /></button>
                     <div>
-                        <h1 className="text-3xl font-semibold">Create New Task</h1>
-                        <p className="text-sm text-[#6B4A6C]">Fill in the details and assign it to a teammate</p>
+                        <h1 className="text-3xl font-semibold">{isEdit ? "Edit Task" : "Create New Task"}</h1>
+                        <p className="text-sm text-[#6B4A6C]">
+                            {isEdit ? "Update the details and save your changes" : "Fill in the details and assign it to a teammate"}
+                        </p>
                     </div>
                 </div>
 
@@ -111,10 +269,21 @@ export default function TaskFormPage({ onNavigate, onLogout }) {
                     {/* FORM (left) */}
                     <form onSubmit={handleSubmit(onSubmit)} noValidate className="rounded-3xl border border-white/70 bg-[#F3EAF1]/95 p-6 shadow-xl shadow-[#6B4A6C]/15 sm:p-8">
 
-                        {created && (
+                        {loadingTask && (
+                            <div className="mb-5 rounded-xl bg-white/70 px-4 py-3 text-sm text-[#6B4A6C]">Loading task…</div>
+                        )}
+
+                        {notice && (
                             <div className="mb-5 flex items-center gap-2 rounded-xl bg-[#2B1A2D] px-4 py-3 text-sm text-[#EFE4EC]">
                                 <CheckCircle2 size={18} className="text-[#C89BC0]" />
-                                “{created}” created. Check the browser console for the submitted data.
+                                {notice}
+                            </div>
+                        )}
+
+                        {serverError && (
+                            <div className="mb-5 flex items-center gap-2 rounded-xl border border-[#B83A7A]/30 bg-[#B83A7A]/10 px-4 py-3 text-sm text-[#B83A7A]">
+                                <AlertCircle size={18} className="shrink-0" />
+                                {serverError}
                             </div>
                         )}
 
@@ -159,7 +328,7 @@ export default function TaskFormPage({ onNavigate, onLogout }) {
                                     <Label htmlFor="assignedEmployee" className="text-[#1F1220]">Assigned Employee</Label>
                                     <select id="assignedEmployee" className={inputCls} {...register("assignedEmployee", { required: "Please select an employee" })}>
                                         <option value="">Select employee</option>
-                                        {EMPLOYEES.map((e) => <option key={e} value={e}>{e}</option>)}
+                                        {employeeOptions.map((e) => <option key={e} value={e}>{e}</option>)}
                                     </select>
                                     {errors.assignedEmployee && <p className={errCls}>{errors.assignedEmployee.message}</p>}
                                 </div>
@@ -170,11 +339,13 @@ export default function TaskFormPage({ onNavigate, onLogout }) {
                                     <input
                                         id="dueDate"
                                         type="date"
-                                        min={today}
+                                        min={isEdit ? undefined : today}
                                         className={inputCls}
                                         {...register("dueDate", {
                                             required: "Due date is required",
-                                            validate: (v) => v >= today || "Due date can't be in the past"
+                                            // when editing, keep the saved date even if it's already past
+                                            validate: (v) =>
+                                                (isEdit && v === loadedValues?.dueDate) || v >= today || "Due date can't be in the past"
                                         })}
                                     />
                                     {errors.dueDate && <p className={errCls}>{errors.dueDate.message}</p>}
@@ -205,12 +376,20 @@ export default function TaskFormPage({ onNavigate, onLogout }) {
 
                             {/* BUTTONS */}
                             <div className="mt-1 flex flex-wrap gap-3">
-                                <Button type="submit" disabled={isSubmitting} className="h-12 flex-1 rounded-xl bg-[#2B1A2D] font-medium text-[#F7F1F6] shadow-lg shadow-[#2B1A2D]/20 transition hover:bg-[#6B4A6C]">
-                                    <Plus size={18} /> Create Task
+                                <Button type="submit" disabled={isSubmitting || loadingTask} className="h-12 flex-1 rounded-xl bg-[#2B1A2D] font-medium text-[#F7F1F6] shadow-lg shadow-[#2B1A2D]/20 transition hover:bg-[#6B4A6C] disabled:opacity-60">
+                                    {isEdit ? <Save size={18} /> : <Plus size={18} />}
+                                    {isSubmitting
+                                        ? (isEdit ? "Saving..." : "Creating...")
+                                        : (isEdit ? "Save Changes" : "Create Task")}
                                 </Button>
-                                <Button type="button" variant="outline" onClick={() => { reset(); setCreated(null) }} className="h-12 rounded-xl border-[#D8C2D6] bg-white px-5 text-[#1F1220] hover:bg-[#F1E4EF] hover:text-[#1F1220]">
+                                <Button type="button" variant="outline" onClick={handleReset} className="h-12 rounded-xl border-[#D8C2D6] bg-white px-5 text-[#1F1220] hover:bg-[#F1E4EF] hover:text-[#1F1220]">
                                     <RotateCcw size={16} /> Reset
                                 </Button>
+                                {isEdit && (
+                                    <Button type="button" variant="outline" onClick={() => go("tasks")} className="h-12 rounded-xl border-[#D8C2D6] bg-white px-5 text-[#1F1220] hover:bg-[#F1E4EF] hover:text-[#1F1220]">
+                                        <X size={16} /> Cancel
+                                    </Button>
+                                )}
                             </div>
                         </div>
                     </form>

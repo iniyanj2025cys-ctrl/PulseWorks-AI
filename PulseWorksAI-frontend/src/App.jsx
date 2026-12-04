@@ -4,6 +4,7 @@ import reactLogo from './assets/react.svg'
 import viteLogo from './assets/vite.svg'
 import './App.css'
 import CardDemo from './components/ui/cardcom'
+import EmployeeDashboard from './components/ui/EmployeeDashboard'
 
 
 import RegisterDemo from './components/ui/registerpage'
@@ -13,6 +14,9 @@ import LandingPage from "./components/ui/landingpage"
 import DashboardPage from './components/ui/Dashboard'
 import TaskFormPage from './components/ui/TaskForms'
 import Employee from './components/ui/Employee'
+import TaskManagementPage from './components/ui/TaskManagementPage'
+import EmployeeTasksPage from './components/ui/EmployeeTasksPage'
+import ProtectedRoute from "./components/ui/ProtectedRoute"
 function App() {
 
 
@@ -20,12 +24,13 @@ function App() {
     <>
       <Routes>
         <Route path="/" element={<LandingPage />} />
-        <Route path="/login" element={<CardDemo />} />
-        <Route path="/register" element={<RegisterDemo />} />
-        <Route path="/dashboard" element={<DashboardPage />} />
-        <Route path="/taskform" element={<TaskFormPage />} />
-        <Route path="/employee" element={<Employee />} />
 
+        <Route path="/dashboard" element={<ProtectedRoute roles={["admin"]}><Dashboard /></ProtectedRoute>} />
+        <Route path="/taskform" element={<ProtectedRoute roles={["admin"]}><TaskForms /></ProtectedRoute>} />
+        <Route path="/task-management" element={<ProtectedRoute roles={["admin"]}><TaskManagementPage /></ProtectedRoute>} />
+        <Route path="/employee" element={<ProtectedRoute roles={["admin"]}><Employee /></ProtectedRoute>} />
+        <Route path="/employee-dashboard" element={<ProtectedRoute roles={["employee"]}><EmployeeDashboard /></ProtectedRoute>} />
+        <Route path="/employee-tasks" element={<ProtectedRoute roles={["employee"]}><EmployeeTasksPage /></ProtectedRoute>} />
 
 
       </Routes>

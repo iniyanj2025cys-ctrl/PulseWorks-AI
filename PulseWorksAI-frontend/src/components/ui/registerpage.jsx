@@ -1,4 +1,5 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
+import { Link, useNavigate } from "react-router-dom"
 import { Eye, EyeOff, ArrowRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
@@ -11,28 +12,41 @@ import {
 } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { API_URL, getToken, getUser, homeFor, isTokenExpired, saveSession } from "@/lib/auth"
 
 /*
   PALETTE (same as the login page)
   ink #1F1220 | night #2B1A2D | plum #6B4A6C | mauve #7D557A
   orchid #8A5F88 | line #D8C2D6 | mist #F7F1F6 | lilac #E3D1E1
+
+  Public sign-up always creates an EMPLOYEE account (the server ignores any role).
+  Admin accounts are created once with:  node scripts/createAdmin.js
+
+  Props (all optional):
+    onLogin()  -> opens the login page (defaults to the /login route)
 */
 
 const inputClass =
     "h-12 rounded-xl border-[#D8C2D6] bg-white text-[#1F1220] placeholder:text-[#7D557A]/50 focus-visible:border-[#8A5F88] focus-visible:ring-[#C89BC0]/50"
 
-function PasswordField({ id, label, placeholder }) {
+const errCls = "text-xs font-medium text-[#B83A7A]"
+
+const EMAIL_RE = /^\S+@\S+\.\S+$/
+const PASSWORD_RE = /^(?=.*[A-Za-z])(?=.*\d).{8,}$/ // same rule as the server
+
+function PasswordField({ id, label, placeholder, value, onChange, error, autoComplete = "new-password" }) {
     const [show, setShow] = useState(false)
     return (
         <div className="grid gap-2">
-
             <Label htmlFor={id} className="text-[#1F1220]">{label}</Label>
             <div className="relative">
                 <Input
                     id={id}
                     type={show ? "text" : "password"}
                     placeholder={placeholder}
-                    required
+                    value={value}
+                    onChange={onChange}
+                    autoComplete={autoComplete}
                     className={`${inputClass} pr-12`}
                 />
                 <button
@@ -44,11 +58,75 @@ function PasswordField({ id, label, placeholder }) {
                     {show ? <EyeOff size={18} /> : <Eye size={18} />}
                 </button>
             </div>
+            {error && <p className={errCls}>{error}</p>}
         </div>
     )
 }
 
 export default function RegisterDemo({ onLogin }) {
+    const navigate = useNavigate()
+
+    const [fullName, setFullName] = useState("")
+    const [email, setEmail] = useState("")
+    const [password, setPassword] = useState("")
+    const [confirmPassword, setConfirmPassword] = useState("")
+    const [terms, setTerms] = useState(false)
+    const [errors, setErrors] = useState({})
+    const [serverError, setServerError] = useState("")
+    const [submitting, setSubmitting] = useState(false)
+
+    // already logged in with a valid token -> skip the register page
+    useEffect(() => {
+        const u = getUser()
+        if (getToken() && u && !isTokenExpired()) navigate(homeFor(u.role), { replace: true })
+    }, [navigate])
+
+    const validate = () => {
+        const e = {}
+        if (fullName.trim().length < 2) e.fullName = "Enter your full name"
+        if (!EMAIL_RE.test(email.trim())) e.email = "Enter a valid email address"
+        if (!PASSWORD_RE.test(password)) e.password = "Use 8+ characters with at least one letter and one number"
+        if (confirmPassword !== password) e.confirmPassword = "Passwords do not match"
+        if (!terms) e.terms = "You must accept the terms to continue"
+        return e
+    }
+
+    const handleSubmit = async (ev) => {
+        ev.preventDefault()
+        setServerError("")
+        const e = validate()
+        setErrors(e)
+        if (Object.keys(e).length > 0) return
+
+        setSubmitting(true)
+        try {
+            const res = await fetch(`${API_URL}/auth/register`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    name: fullName.trim(),
+                    email: email.trim().toLowerCase(),
+                    password,
+                }),
+            })
+            const body = await res.json().catch(() => ({}))
+            if (!res.ok) throw new Error(body.error || "Could not create your account")
+
+            // the server logs the new employee in right away
+            saveSession(body, true)
+            navigate(homeFor(body.user.role), { replace: true })
+        } catch (error) {
+            console.error("Register error:", error)
+            setServerError(
+                error instanceof TypeError
+                    ? "Cannot reach the server. Check that the backend is running."
+                    : error.message || "Something went wrong. Please try again."
+            )
+        } finally {
+            setSubmitting(false)
+        }
+    }
+
     return (
         <div className="min-h-screen flex bg-[#F7F1F6]">
 
@@ -123,15 +201,27 @@ export default function RegisterDemo({ onLogin }) {
                         </CardTitle>
 
                         <CardDescription className="text-[#7D557A] text-sm">
-                            Enter your details to get started with PulseWorks-AI
+                            Create your employee account to see and complete your assigned tasks
                         </CardDescription>
 
                     </CardHeader>
 
                     {/* FORM */}
                     <CardContent>
-                        <form onSubmit={(e) => e.preventDefault()}>
+                        <form id="register-form" onSubmit={handleSubmit} noValidate>
                             <div className="flex flex-col gap-5">
+
+                                {serverError && (
+                                    <div className="rounded-xl border border-[#B83A7A]/30 bg-[#B83A7A]/10 px-4 py-3 text-sm text-[#B83A7A]">
+                                        {serverError}
+                                        {/already exists/i.test(serverError) && (
+                                            <>
+                                                {" "}
+                                                <Link to="/login" className="font-semibold underline">Sign in instead</Link>
+                                            </>
+                                        )}
+                                    </div>
+                                )}
 
                                 {/* FULL NAME */}
                                 <div className="grid gap-2">
@@ -139,10 +229,13 @@ export default function RegisterDemo({ onLogin }) {
                                     <Input
                                         id="fullname"
                                         type="text"
+                                        autoComplete="name"
                                         placeholder="Enter your full name"
-                                        required
+                                        value={fullName}
+                                        onChange={(e) => setFullName(e.target.value)}
                                         className={inputClass}
                                     />
+                                    {errors.fullName && <p className={errCls}>{errors.fullName}</p>}
                                 </div>
 
                                 {/* EMAIL */}
@@ -151,38 +244,51 @@ export default function RegisterDemo({ onLogin }) {
                                     <Input
                                         id="email"
                                         type="email"
+                                        autoComplete="email"
                                         placeholder="m@example.com"
-                                        required
+                                        value={email}
+                                        onChange={(e) => setEmail(e.target.value)}
                                         className={inputClass}
                                     />
+                                    {errors.email && <p className={errCls}>{errors.email}</p>}
                                 </div>
 
                                 {/* PASSWORD */}
-                                <PasswordField id="password" label="Password" placeholder="Create a password" />
+                                <PasswordField
+                                    id="password"
+                                    label="Password"
+                                    placeholder="Create a password"
+                                    value={password}
+                                    onChange={(e) => setPassword(e.target.value)}
+                                    error={errors.password}
+                                />
 
                                 {/* CONFIRM PASSWORD */}
-                                <PasswordField id="confirmPassword" label="Confirm Password" placeholder="Re-enter your password" />
+                                <PasswordField
+                                    id="confirmPassword"
+                                    label="Confirm Password"
+                                    placeholder="Re-enter your password"
+                                    value={confirmPassword}
+                                    onChange={(e) => setConfirmPassword(e.target.value)}
+                                    error={errors.confirmPassword}
+                                />
 
                                 {/* TERMS */}
-                                <div className="flex items-start gap-2">
-                                    <input
-                                        type="checkbox"
-                                        id="terms"
-                                        required
-                                        className="mt-1 h-4 w-4 accent-[#6B4A6C]"
-                                    />
-                                    <Label htmlFor="terms" className="text-sm font-normal leading-5 text-[#7D557A]">
-                                        I agree to the Terms of Service and Privacy Policy
-                                    </Label>
+                                <div className="grid gap-1">
+                                    <div className="flex items-start gap-2">
+                                        <input
+                                            type="checkbox"
+                                            id="terms"
+                                            checked={terms}
+                                            onChange={(e) => setTerms(e.target.checked)}
+                                            className="mt-1 h-4 w-4 accent-[#6B4A6C]"
+                                        />
+                                        <Label htmlFor="terms" className="text-sm font-normal leading-5 text-[#7D557A]">
+                                            I agree to the Terms of Service and Privacy Policy
+                                        </Label>
+                                    </div>
+                                    {errors.terms && <p className={errCls}>{errors.terms}</p>}
                                 </div>
-
-                                {/* SUBMIT */}
-                                <Button
-                                    type="submit"
-                                    className="h-12 w-full rounded-xl bg-[#2B1A2D] font-medium text-[#F7F1F6] shadow-lg shadow-[#2B1A2D]/20 transition duration-300 hover:bg-[#6B4A6C]"
-                                >
-                                    Create Account <ArrowRight size={17} />
-                                </Button>
 
                             </div>
                         </form>
@@ -190,6 +296,16 @@ export default function RegisterDemo({ onLogin }) {
 
                     {/* FOOTER (bg-transparent removes the grey panel) */}
                     <CardFooter className="flex-col gap-3 border-0 bg-transparent">
+
+                        {/* SUBMIT (linked to the form above) */}
+                        <Button
+                            type="submit"
+                            form="register-form"
+                            disabled={submitting}
+                            className="h-12 w-full rounded-xl bg-[#2B1A2D] font-medium text-[#F7F1F6] shadow-lg shadow-[#2B1A2D]/20 transition duration-300 hover:bg-[#6B4A6C] disabled:opacity-60"
+                        >
+                            {submitting ? "Creating account..." : "Create Account"} <ArrowRight size={17} />
+                        </Button>
 
                         {/* DIVIDER */}
                         <div className="my-2 flex w-full items-center gap-4">
@@ -200,6 +316,7 @@ export default function RegisterDemo({ onLogin }) {
 
                         {/* GOOGLE */}
                         <Button
+                            type="button"
                             variant="outline"
                             className="h-12 w-full rounded-xl border-[#D8C2D6] bg-white text-[#1F1220] transition hover:bg-[#F1E4EF] hover:text-[#1F1220]"
                         >
@@ -210,8 +327,8 @@ export default function RegisterDemo({ onLogin }) {
                         {/* LOGIN LINK */}
                         <p className="mt-4 text-sm text-[#7D557A]">
                             Already have an account?{" "}
-                            <a
-                                href="/"
+                            <Link
+                                to="/login"
                                 onClick={(e) => {
                                     if (onLogin) {
                                         e.preventDefault()
@@ -221,7 +338,7 @@ export default function RegisterDemo({ onLogin }) {
                                 className="cursor-pointer font-semibold text-[#6B4A6C] hover:text-[#1F1220] hover:underline"
                             >
                                 Sign in
-                            </a>
+                            </Link>
                         </p>
 
                     </CardFooter>
