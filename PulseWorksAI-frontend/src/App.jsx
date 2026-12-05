@@ -17,6 +17,8 @@ import Employee from './components/ui/Employee'
 import TaskManagementPage from './components/ui/TaskManagementPage'
 import EmployeeTasksPage from './components/ui/EmployeeTasksPage'
 import ProtectedRoute from "./components/ui/ProtectedRoute"
+import RegisterPage from './components/ui/registerpage'
+
 function App() {
 
 
@@ -25,12 +27,15 @@ function App() {
       <Routes>
         <Route path="/" element={<LandingPage />} />
 
-        <Route path="/dashboard" element={<ProtectedRoute roles={["admin"]}><Dashboard /></ProtectedRoute>} />
-        <Route path="/taskform" element={<ProtectedRoute roles={["admin"]}><TaskForms /></ProtectedRoute>} />
+        <Route path="/dashboard" element={<ProtectedRoute roles={["admin"]}><DashboardPage /></ProtectedRoute>} />
+        <Route path="/taskform" element={<ProtectedRoute roles={["admin"]}><TaskFormPage /></ProtectedRoute>} />
         <Route path="/task-management" element={<ProtectedRoute roles={["admin"]}><TaskManagementPage /></ProtectedRoute>} />
         <Route path="/employee" element={<ProtectedRoute roles={["admin"]}><Employee /></ProtectedRoute>} />
         <Route path="/employee-dashboard" element={<ProtectedRoute roles={["employee"]}><EmployeeDashboard /></ProtectedRoute>} />
         <Route path="/employee-tasks" element={<ProtectedRoute roles={["employee"]}><EmployeeTasksPage /></ProtectedRoute>} />
+        <Route path="/register" element={<ProtectedRoute roles={["employee"]}><RegisterDemo /></ProtectedRoute>} />
+        <Route path="/login" element={<ProtectedRoute roles={["employee"]}><CardDemo /></ProtectedRoute>} />
+
 
 
       </Routes>
