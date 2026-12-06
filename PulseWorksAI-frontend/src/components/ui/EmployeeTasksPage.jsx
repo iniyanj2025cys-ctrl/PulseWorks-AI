@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import {
-    LayoutDashboard, ClipboardList, LogOut, Menu, ChevronLeft, X, AlertCircle,
+    ClipboardList, LogOut, Menu, ChevronLeft, X, AlertCircle,
     CheckCircle2, Inbox, UploadCloud, FileText, CalendarDays, RefreshCw,
     ExternalLink, User
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import ChatWidget from "@/components/ui/ChatWidget"
 import { API_URL, authHeaders, clearSession, getUser } from "@/lib/auth"
 
 /*
@@ -15,8 +16,9 @@ import { API_URL, authHeaders, clearSession, getUser } from "@/lib/auth"
     GET  /api/tasks                     -> tasks assigned to the logged-in employee
     POST /api/tasks/:id/report          -> multipart: report (file), note
 
+  This is the employee's home/dashboard (auth.js homeFor("employee") = "/employee-tasks").
   Add this route in App.jsx:
-    <Route path="/employee-tasks" element={<EmployeeTasksPage />} />
+    <Route path="/employee-tasks" element={<ProtectedRoute roles={["employee"]}><EmployeeTasksPage /></ProtectedRoute>} />
 
   Who is the employee?
     The logged-in user (JWT session saved by the login page). The server
@@ -29,13 +31,11 @@ const ALLOWED_EXT = [".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", 
 
 const PATHS = {
     tasks: "/employee-tasks",
-    employeeDashboard: "/employee-dashboard", // remove from `nav` below if you don't have this page
     login: "/login",
 }
 
 const nav = [
     ["tasks", "My tasks", ClipboardList],
-    ["employeeDashboard", "Dashboard", LayoutDashboard],
 ]
 
 const PRIORITY_STYLE = {
@@ -279,7 +279,7 @@ export default function EmployeeTasksPage() {
                 <div className="mb-5 flex flex-wrap items-center gap-3">
                     <button onClick={() => setNavOpen(true)} aria-label="Open menu" className="rounded-xl border border-white/70 bg-white/60 p-2.5 md:hidden"><Menu size={18} /></button>
                     <div>
-                        <h1 className="text-3xl font-semibold">My Assigned Tasks</h1>
+                        <h1 className="text-3xl font-semibold">My Dashboard</h1>
                         <p className="flex items-center gap-1.5 text-sm text-[#6B4A6C]">
                             <User size={14} /> {name}
                         </p>
@@ -446,6 +446,8 @@ export default function EmployeeTasksPage() {
                     <p className="mt-3 text-xs text-[#7D557A]">Submitting a report marks this task as Completed.</p>
                 </Modal>
             )}
+
+            <ChatWidget />
         </div>
     )
 }

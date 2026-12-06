@@ -6,6 +6,7 @@ import {
     FileText, ExternalLink, RefreshCw
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import ChatWidget from "@/components/ui/ChatWidget"
 
 /*
   TASK MANAGEMENT (admin)
@@ -542,6 +543,8 @@ export default function TaskManagementPage({ onNavigate, onEdit, onLogout }) {
                     </div>
                 </Modal>
             )}
+
+            <ChatWidget />
         </div>
     )
 }

@@ -17,7 +17,8 @@ import Employee from './components/ui/Employee'
 import TaskManagementPage from './components/ui/TaskManagementPage'
 import EmployeeTasksPage from './components/ui/EmployeeTasksPage'
 import ProtectedRoute from "./components/ui/ProtectedRoute"
-import RegisterPage from './components/ui/registerpage'
+
+import ChatWidget from './components/ui/ChatWidget'
 
 function App() {
 
