@@ -1,62 +1,77 @@
-import { useState, useMemo } from "react"
+import { useEffect, useMemo, useState } from "react"
+import { Link, useNavigate } from "react-router-dom"
 import {
-    LayoutDashboard, ListChecks, Plus, Search, Pencil, Trash2, X, LogOut, Menu,
-    ChevronLeft, ChevronRight, Bell, Flag, AlertCircle, CalendarClock, Hourglass,
-    ArrowUpRight, Video
+    LayoutDashboard, ListChecks, ClipboardPlus, Users, LogOut, Menu, ChevronLeft, ChevronRight,
+    Bell, Flag, AlertCircle, CalendarClock, Hourglass, ArrowUpRight, Search, FileText,
+    ExternalLink, RefreshCw, Inbox
 } from "lucide-react"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Link } from "react-router-dom"
+import { API_URL, authHeaders, clearSession, getUser } from "@/lib/auth"
+import ChatWidget from "@/components/ui/ChatWidget"
 
 /*
-  PALETTE (black-to-plum background, light lilac cards)
-  black #050305 | deep #120A13 | plum #4A2F4B | orchid #8A5F88 | peony #C89BC0
-  light cards: #F3EAF1  #EFE4EC  #E8D6E6  #DDC4DB  #CFAECA
-  text on cards: ink #1F1220, muted #7D557A
+  ADMIN DASHBOARD  (live data)
+
+  Backend route used:
+    GET /api/tasks   -> every task (each task carries `report` once an employee submits it)
+
+  Everything on this page is calculated from that list:
+    stat cards, status donut, deadlines, week timeline (with who each task is assigned to) and the
+    "Final reports" card (reports uploaded by employees).
+  It refreshes when you come back to the tab, every 30 seconds, and with the Refresh button.
+
+  Task create / edit / delete live on their own pages:
+    /taskform  and  /task-management
+  Optional props still override the defaults:  onLogout()
 */
 
-const STATUSES = ["To Do", "In Progress", "Completed"]
-const PRIORITIES = ["High", "Medium", "Low"]
-const USERS = ["Iniya", "Rohith", "Meera", "Arjun"]
-const STATUS_COLOR = { "To Do": "#C89BC0", "In Progress": "#8A5F88", "Completed": "#2B1A2D" }
-const PRIORITY_COLOR = { High: "#B83A7A", Medium: "#8A5F88", Low: "#B898B6" }
-const TL_LABEL = { "To Do": "Pending", "In Progress": "Working", "Completed": "Complete" }
-const TL_COLOR = { "To Do": "#EFE4EC", "In Progress": "#E58AB4", "Completed": "#C89BC0" }
+const STATUSES = ["Pending", "In Progress", "Completed"]
+const STATUS_COLOR = { "Pending": "#C89BC0", "In Progress": "#8A5F88", "Completed": "#2B1A2D" }
+const TL_LABEL = { "Pending": "Pending", "In Progress": "Working", "Completed": "Complete" }
+const TL_COLOR = { "Pending": "#EFE4EC", "In Progress": "#E58AB4", "Completed": "#C89BC0" }
+const REFRESH_MS = 30000
 
+const PATHS = {
+    dashboard: "/dashboard",
+    tasks: "/task-management",
+    create: "/taskform",
+    teams: "/teams",
+    login: "/login",
+}
+
+const nav = [
+    ["dashboard", "Dashboard", LayoutDashboard],
+    ["tasks", "Task management", ListChecks],
+    ["create", "Create task", ClipboardPlus],
+    ["teams", "Teams", Users],
+]
+
+/* ---------- helpers ---------- */
 const fmt = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
 const addDays = (s, n) => { const d = new Date(s + "T00:00:00"); d.setDate(d.getDate() + n); return fmt(d) }
-const today = fmt(new Date())
-const iso = (n) => addDays(today, n)
-const daysLeft = (due) => Math.round((new Date(due + "T00:00:00") - new Date(today + "T00:00:00")) / 864e5)
+const daysLeft = (due, today) => Math.round((new Date(due + "T00:00:00") - new Date(today + "T00:00:00")) / 864e5)
+const prettyStamp = (iso) =>
+    iso ? new Date(iso).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "-"
 
-const seed = [
-    { id: 1, title: "Design login page", description: "Finish login and register screens", assignee: "Iniya", priority: "High", status: "Completed", due: iso(-6) },
-    { id: 2, title: "API integration", description: "Connect task routes to the React app", assignee: "Rohith", priority: "High", status: "In Progress", due: iso(2) },
-    { id: 3, title: "Set up MongoDB schema", description: "Users, tasks and audit logs", assignee: "Arjun", priority: "Medium", status: "Completed", due: iso(-9) },
-    { id: 4, title: "Role-based access", description: "Admin and member permissions", assignee: "Meera", priority: "High", status: "To Do", due: iso(-1) },
-    { id: 5, title: "AI task summary", description: "Summarize long task updates", assignee: "Iniya", priority: "Medium", status: "In Progress", due: iso(4) },
-    { id: 6, title: "File upload", description: "Attach documents to tasks", assignee: "Rohith", priority: "Low", status: "To Do", due: iso(9) },
-    { id: 7, title: "Real-time notifications", description: "Socket events for activity feed", assignee: "Arjun", priority: "Medium", status: "To Do", due: iso(6) },
-    { id: 8, title: "Write test cases", description: "Cover auth and task APIs", assignee: "Meera", priority: "Low", status: "Completed", due: iso(0) },
-    { id: 9, title: "Audit logs", description: "Track admin and security actions", assignee: "Iniya", priority: "High", status: "To Do", due: iso(3) }
-]
+// API task -> the shape this page works with
+const toRow = (t) => ({
+    id: t._id,
+    title: t.title,
+    description: t.description || "",
+    assignee: t.assignedEmployee || "?",
+    priority: t.priority,
+    status: t.status,
+    due: String(t.dueDate).slice(0, 10),
+    report: t.report && t.report.url ? t.report : null,
+})
 
-const meetings = [
-    ["Sprint planning", "Google Meet", "10:00 AM"],
-    ["Design review", "Zoom", "12:30 PM"],
-    ["AI feature demo", "Microsoft Teams", "3:00 PM"]
-]
-
-const blank = { title: "", description: "", assignee: USERS[0], priority: "Medium", status: "To Do", due: "" }
 const card = "rounded-3xl p-5 text-[#1F1220] border border-white/70 shadow-xl shadow-[#6B4A6C]/15"
 const inner = "rounded-2xl border border-[#6B4A6C]/10 bg-white/55"
-const field = "h-11 w-full rounded-xl border border-white/15 bg-white/5 px-3 text-sm text-[#EFE4EC] outline-none placeholder:text-[#B898B6]/50 focus:border-[#C89BC0] focus:ring-2 focus:ring-[#C89BC0]/30 [&>option]:bg-[#1A0F1B]"
-const lfield = "h-10 rounded-xl border border-[#6B4A6C]/20 bg-white/70 px-3 text-sm text-[#1F1220] outline-none focus:border-[#8A5F88]"
 
-function Avatar({ name, size = 32, light }) {
+function Avatar({ name, size = 32 }) {
     return (
-        <span style={{ width: size, height: size }} className={`flex shrink-0 items-center justify-center rounded-full text-xs font-semibold ${light ? "bg-[#2B1A2D] text-[#C89BC0]" : "bg-[#C89BC0]/20 text-[#C89BC0] ring-1 ring-[#C89BC0]/40"}`}>{name[0]}</span>
+        <span style={{ width: size, height: size }} className="flex shrink-0 items-center justify-center rounded-full bg-[#2B1A2D] text-xs font-semibold text-[#C89BC0]">
+            {(name || "?")[0].toUpperCase()}
+        </span>
     )
 }
 
@@ -92,7 +107,7 @@ function Donut({ data, total }) {
 }
 
 /* Week timeline: day columns, today marker, task bars ending on their due date */
-function Timeline({ tasks }) {
+function Timeline({ tasks, today }) {
     const [off, setOff] = useState(0)
     const base = addDays(today, off * 7)
     const start = addDays(base, -new Date(base + "T00:00:00").getDay())
@@ -139,10 +154,18 @@ function Timeline({ tasks }) {
                                 const col = days.indexOf(t.due)
                                 return (
                                     <div key={t.id} className="grid grid-cols-7">
-                                        <div style={{ gridColumn: `${Math.max(col - 1, 0) + 1} / ${col + 2}` }} className="mx-1.5 flex items-center justify-between gap-2 rounded-xl bg-[#2B1A2D] px-3 py-2.5 text-[#EFE4EC] shadow-md">
+                                        <div
+                                            title={`${t.title} · assigned to ${t.assignee} · ${TL_LABEL[t.status]}`}
+                                            style={{ gridColumn: `${Math.max(col - 1, 0) + 1} / ${col + 2}` }}
+                                            className="mx-1.5 flex min-w-0 flex-col gap-1.5 rounded-xl bg-[#2B1A2D] px-3 py-2 text-[#EFE4EC] shadow-md"
+                                        >
                                             <span className="truncate text-xs font-medium">{t.title}</span>
-                                            <span className="flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px]" style={{ background: TL_COLOR[t.status] + "30", color: TL_COLOR[t.status] }}>
-                                                <span className="h-1 w-1 rounded-full" style={{ background: TL_COLOR[t.status] }} />{TL_LABEL[t.status]}
+                                            <span className="flex items-center gap-1.5">
+                                                <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#C89BC0]/25 text-[9px] font-semibold text-[#C89BC0]">{t.assignee[0].toUpperCase()}</span>
+                                                <span className="min-w-0 flex-1 truncate text-[11px] text-[#C89BC0]">{t.assignee}</span>
+                                                <span className="flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px]" style={{ background: TL_COLOR[t.status] + "30", color: TL_COLOR[t.status] }}>
+                                                    <span className="h-1 w-1 rounded-full" style={{ background: TL_COLOR[t.status] }} />{TL_LABEL[t.status]}
+                                                </span>
                                             </span>
                                         </div>
                                     </div>
@@ -156,82 +179,85 @@ function Timeline({ tasks }) {
     )
 }
 
-function TaskTable({ tasks, onEdit, onDelete, onStatus }) {
-    if (!tasks.length) return <p className="py-10 text-center text-sm text-[#7D557A]">No tasks found.</p>
-    return (
-        <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-left text-sm">
-                <thead>
-                    <tr className="border-b border-[#6B4A6C]/20 text-xs text-[#7D557A]">
-                        {["Task", "Assigned to", "Priority", "Status", "Due", ""].map((h) => <th key={h} className="px-3 py-3 font-medium">{h}</th>)}
-                    </tr>
-                </thead>
-                <tbody>
-                    {tasks.map((t) => (
-                        <tr key={t.id} className="border-b border-[#6B4A6C]/10 transition hover:bg-white/40">
-                            <td className="px-3 py-3"><p className="font-medium">{t.title}</p><p className="text-xs text-[#7D557A]">{t.description}</p></td>
-                            <td className="px-3 py-3"><span className="flex items-center gap-2"><Avatar name={t.assignee} size={28} light />{t.assignee}</span></td>
-                            <td className="px-3 py-3"><Chip color={PRIORITY_COLOR[t.priority]}>{t.priority}</Chip></td>
-                            <td className="px-3 py-3">
-                                <select value={t.status} onChange={(e) => onStatus(t.id, e.target.value)} className="rounded-lg border border-[#6B4A6C]/20 bg-white/70 px-2 py-1.5 text-xs outline-none focus:border-[#8A5F88]">
-                                    {STATUSES.map((s) => <option key={s}>{s}</option>)}
-                                </select>
-                            </td>
-                            <td className={`px-3 py-3 text-xs ${t.due && t.due < today && t.status !== "Completed" ? "font-semibold text-[#B83A7A]" : "text-[#7D557A]"}`}>{t.due || "-"}</td>
-                            <td className="px-3 py-3">
-                                <div className="flex justify-end gap-1">
-                                    <button onClick={() => onEdit(t)} aria-label="Edit task" className="rounded-lg p-2 text-[#6B4A6C] transition hover:bg-white/70"><Pencil size={16} /></button>
-                                    <button onClick={() => onDelete(t)} aria-label="Delete task" className="rounded-lg p-2 text-[#B83A7A] transition hover:bg-white/70"><Trash2 size={16} /></button>
-                                </div>
-                            </td>
-                        </tr>
-                    ))}
-                </tbody>
-            </table>
-        </div>
-    )
-}
-
 export default function DashboardPage({ onLogout }) {
-    const [tasks, setTasks] = useState(seed)
-    const [view, setView] = useState("dashboard")
+    const navigate = useNavigate()
+    const user = getUser()
+
+    const handleLogout = onLogout ?? (() => {
+        clearSession()
+        navigate(PATHS.login, { replace: true })
+    })
+
+    const [tasks, setTasks] = useState([])
+    const [teams, setTeams] = useState([])
+    const [loading, setLoading] = useState(true)
+    const [error, setError] = useState("")
     const [navOpen, setNavOpen] = useState(false)
     const [query, setQuery] = useState("")
-    const [fStatus, setFStatus] = useState("All")
-    const [fPriority, setFPriority] = useState("All")
-    const [modal, setModal] = useState(null)
-    const [toDelete, setToDelete] = useState(null)
 
+    const today = fmt(new Date())
+
+    /* READ: all tasks + teams */
+    const loadTasks = async () => {
+        try {
+            const [res, tRes] = await Promise.all([
+                fetch(`${API_URL}/tasks`, { headers: authHeaders() }),
+                fetch(`${API_URL}/teams`, { headers: authHeaders() }),
+            ])
+            if (res.status === 401 || tRes.status === 401) return handleLogout()
+            const body = await res.json().catch(() => [])
+            const tBody = await tRes.json().catch(() => [])
+            if (!res.ok) throw new Error(body.error || "Failed to load tasks")
+            setTasks(body.map(toRow))
+            if (tRes.ok && Array.isArray(tBody)) setTeams(tBody)
+            setError("")
+        } catch (e) {
+            console.error("Error loading tasks:", e)
+            setError(e instanceof TypeError ? "Cannot reach the server. Is the backend running?" : e.message || "Could not load tasks")
+        } finally {
+            setLoading(false)
+        }
+    }
+    useEffect(() => {
+        loadTasks()
+        const onFocus = () => loadTasks()
+        window.addEventListener("focus", onFocus)
+        const timer = setInterval(loadTasks, REFRESH_MS)
+        return () => {
+            window.removeEventListener("focus", onFocus)
+            clearInterval(timer)
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [])
+
+    /* derived numbers */
     const open = (t) => t.status !== "Completed"
-    const byStatus = STATUSES.map((s) => [s, tasks.filter((t) => t.status === s).length])
-    const byPriority = PRIORITIES.map((p) => [p, tasks.filter((t) => t.priority === p).length])
     const n = tasks.length
+    const byStatus = STATUSES.map((s) => [s, tasks.filter((t) => t.status === s).length])
+
     const stats = [
         ["Priority tasks", tasks.filter((t) => t.priority === "High" && open(t)).length, Flag, "#F3EAF1"],
-        ["Overdue tasks", tasks.filter((t) => t.due && t.due < today && open(t)).length, AlertCircle, "#E8D6E6"],
-        ["Upcoming tasks", tasks.filter((t) => t.due >= today && daysLeft(t.due) <= 7 && open(t)).length, CalendarClock, "#DDC4DB"],
-        ["Pending tasks", byStatus[0][1], Hourglass, "#CFAECA"]
+        ["Overdue tasks", tasks.filter((t) => t.due < today && open(t)).length, AlertCircle, "#E8D6E6"],
+        ["Upcoming tasks", tasks.filter((t) => t.due >= today && daysLeft(t.due, today) <= 7 && open(t)).length, CalendarClock, "#DDC4DB"],
+        ["Pending tasks", byStatus[0][1], Hourglass, "#CFAECA"],
     ]
-    const deadlines = [...tasks].filter(open).sort((a, b) => a.due.localeCompare(b.due)).slice(0, 4)
 
-    const filtered = useMemo(() => tasks.filter((t) =>
-        (fStatus === "All" || t.status === fStatus) &&
-        (fPriority === "All" || t.priority === fPriority) &&
-        (t.title + t.description + t.assignee).toLowerCase().includes(query.toLowerCase())
-    ), [tasks, fStatus, fPriority, query])
+    const deadlines = useMemo(
+        () => tasks.filter(open).sort((a, b) => a.due.localeCompare(b.due)).slice(0, 4),
+        [tasks]
+    )
 
-    const setForm = (k, v) => setModal((m) => ({ ...m, form: { ...m.form, [k]: v } }))
-    function save(e) {
+    const reports = useMemo(
+        () => tasks.filter((t) => t.report).sort((a, b) => new Date(b.report.submittedAt) - new Date(a.report.submittedAt)),
+        [tasks]
+    )
+    const hasNewReport = reports.some((t) => Date.now() - new Date(t.report.submittedAt) < 864e5)
+
+    const go = (id) => { navigate(PATHS[id]); setNavOpen(false) }
+    const search = (e) => {
         e.preventDefault()
-        const f = modal.form
-        setTasks((ts) => (modal.id ? ts.map((t) => (t.id === modal.id ? { ...f, id: modal.id } : t)) : [{ ...f, id: Date.now() }, ...ts]))
-        setModal(null)
+        navigate(`${PATHS.tasks}?q=${encodeURIComponent(query.trim())}`)
     }
-    const changeStatus = (id, status) => setTasks((ts) => ts.map((t) => (t.id === id ? { ...t, status } : t)))
-    const remove = () => { setTasks((ts) => ts.filter((t) => t.id !== toDelete.id)); setToDelete(null) }
-    const go = (id) => { setView(id); setNavOpen(false) }
-
-    const nav = [["dashboard", "Dashboard", LayoutDashboard], ["tasks", "Task management", ListChecks]]
 
     return (
         <div className="flex min-h-screen gap-3 bg-cover bg-fixed bg-center p-3 text-[#1F1220]" style={{ backgroundImage: "url(/background2.jpg), linear-gradient(180deg,#E6DCEF,#C7B3DC)" }}>
@@ -239,7 +265,7 @@ export default function DashboardPage({ onLogout }) {
             {navOpen && <div className="fixed inset-0 z-30 bg-black/60 md:hidden" onClick={() => setNavOpen(false)} />}
 
             {/* LEFT NAVIGATION: icon rail that opens on click */}
-            <aside className={`fixed left-3 top-3 z-40 flex h-[calc(100vh-1.5rem)] flex-col rounded-3xl border border-white/10 bg-[#120A13]/95 p-3 backdrop-blur-xl transition-all duration-300 md:sticky ${navOpen ? "w-60 translate-x-0" : "w-[72px] -translate-x-[120%] md:translate-x-0"}`}>
+            <aside className={`fixed left-3 top-3 z-40 flex h-[calc(100vh-1.5rem)] flex-col rounded-3xl border border-white/10 bg-[#120A13]/95 p-3 text-[#EFE4EC] backdrop-blur-xl transition-all duration-300 md:sticky ${navOpen ? "w-60 translate-x-0" : "w-[72px] -translate-x-[120%] md:translate-x-0"}`}>
                 <div className={`flex items-center ${navOpen ? "justify-between" : "justify-center"}`}>
                     {navOpen ? (
                         <>
@@ -255,12 +281,12 @@ export default function DashboardPage({ onLogout }) {
                 </div>
                 <nav className="mt-8 flex flex-col gap-2">
                     {nav.map(([id, label, Icon]) => (
-                        <button key={id} onClick={() => go(id)} title={label} className={`flex items-center gap-3 rounded-2xl p-3 text-sm font-medium transition ${navOpen ? "" : "justify-center"} ${view === id ? "bg-[#C89BC0] text-[#1A0F1B]" : "text-[#EFE4EC]/70 hover:bg-white/10"}`}>
+                        <button key={id} onClick={() => go(id)} title={label} className={`flex items-center gap-3 rounded-2xl p-3 text-sm font-medium transition ${navOpen ? "" : "justify-center"} ${id === "dashboard" ? "bg-[#C89BC0] text-[#1A0F1B]" : "text-[#EFE4EC]/70 hover:bg-white/10"}`}>
                             <Icon size={20} className="shrink-0" />{navOpen && label}
                         </button>
                     ))}
                 </nav>
-                <button onClick={onLogout} title="Log out" className={`mt-auto flex items-center gap-3 rounded-2xl p-3 text-sm font-medium text-[#EFE4EC]/70 transition hover:bg-white/10 ${navOpen ? "" : "justify-center"}`}>
+                <button onClick={handleLogout} title="Log out" className={`mt-auto flex items-center gap-3 rounded-2xl p-3 text-sm font-medium text-[#EFE4EC]/70 transition hover:bg-white/10 ${navOpen ? "" : "justify-center"}`}>
                     <LogOut size={20} className="shrink-0" />{navOpen && "Log out"}
                 </button>
             </aside>
@@ -270,30 +296,54 @@ export default function DashboardPage({ onLogout }) {
 
                 <div className="mb-6 flex items-center gap-3">
                     <button onClick={() => setNavOpen(true)} aria-label="Open menu" className="rounded-xl border border-white/70 bg-white/60 p-2.5 md:hidden"><Menu size={18} /></button>
-                    <div className="relative max-w-sm flex-1">
+                    <form onSubmit={search} className="relative max-w-sm flex-1">
                         <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#7D557A]" />
-                        <input value={query} onChange={(e) => { setQuery(e.target.value); setView("tasks") }} placeholder="Search tasks..." className="h-11 w-full rounded-full border border-white/70 bg-white/60 pl-10 pr-4 text-sm text-[#1F1220] outline-none placeholder:text-[#7D557A]/70 focus:border-[#8A5F88]" />
-                    </div>
+                        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search tasks and press Enter..." className="h-11 w-full rounded-full border border-white/70 bg-white/60 pl-10 pr-4 text-sm text-[#1F1220] outline-none placeholder:text-[#7D557A]/70 focus:border-[#8A5F88]" />
+                    </form>
                     <div className="ml-auto flex items-center gap-3">
-                        <button aria-label="Notifications" className="relative rounded-full border border-white/70 bg-white/60 p-2.5"><Bell size={17} /><span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[#E58AB4]" /></button>
+                        <button onClick={() => document.getElementById("final-reports")?.scrollIntoView({ behavior: "smooth" })} aria-label="Notifications" title={hasNewReport ? "New final report in the last 24h" : "No new reports"} className="relative rounded-full border border-white/70 bg-white/60 p-2.5">
+                            <Bell size={17} />
+                            {hasNewReport && <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[#E58AB4]" />}
+                        </button>
                         <div className="flex items-center gap-2.5 rounded-full border border-white/70 bg-white/60 py-1.5 pl-1.5 pr-4">
-                            <Avatar name="Admin" light />
-                            <span className="hidden text-sm font-medium sm:block">Admin<span className="block text-[11px] font-normal text-[#7D557A]">Workspace</span></span>
+                            <Avatar name={user?.name || "Admin"} />
+                            <span className="hidden text-sm font-medium sm:block">
+                                {user?.name || "Admin"}
+                                <span className="block text-[11px] font-normal capitalize text-[#7D557A]">{user?.role || "admin"}</span>
+                            </span>
                         </div>
                     </div>
                 </div>
 
                 <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
                     <div>
-                        <h1 className="text-3xl font-semibold">{view === "dashboard" ? "Workspace Overview" : "Task management"}</h1>
-                        <p className="text-sm text-[#6B4A6C]">{view === "dashboard" ? "Task statistics by status and priority" : "Create, edit, delete, assign and track tasks"}</p>
+                        <h1 className="text-3xl font-semibold">Workspace Overview</h1>
+                        <p className="text-sm text-[#6B4A6C]">Task statistics by status and priority</p>
                     </div>
-                    <Link to="/taskform" className="h-11 rounded-full bg-[#2B1A2D] px-7 font-semibold text-[#F7F1F6] hover:bg-[#6B4A6C]">New Task</Link>
-
+                    <div className="flex items-center gap-2">
+                        <button onClick={loadTasks} aria-label="Refresh" className="flex h-11 items-center gap-2 rounded-full border border-[#D8C2D6] bg-white px-5 text-sm font-medium text-[#1F1220] transition hover:bg-[#F1E4EF]">
+                            <RefreshCw size={16} /> Refresh
+                        </button>
+                        <Link to={PATHS.create} className="flex h-11 items-center rounded-full bg-[#2B1A2D] px-7 font-semibold text-[#F7F1F6] hover:bg-[#6B4A6C]">New Task</Link>
+                    </div>
                 </div>
 
-                {/* DASHBOARD */}
-                {view === "dashboard" && (
+                {error && (
+                    <div className="mb-4 flex items-center gap-2 rounded-xl border border-[#B83A7A]/30 bg-[#B83A7A]/10 px-4 py-3 text-sm text-[#B83A7A]">
+                        <AlertCircle size={18} className="shrink-0" /> {error}
+                        <button onClick={loadTasks} className="ml-auto font-semibold underline">Retry</button>
+                    </div>
+                )}
+
+                {loading && <p className="py-16 text-center text-[#7D557A]">Loading dashboard…</p>}
+
+                {!loading && n === 0 && !error && (
+                    <div className="mb-4 flex items-center gap-3 rounded-2xl border border-white/70 bg-[#F3EAF1]/90 px-5 py-4 text-sm text-[#6B4A6C]">
+                        <Inbox size={20} className="text-[#C89BC0]" /> No tasks yet. Create your first task and it will show up here.
+                    </div>
+                )}
+
+                {!loading && (
                     <div className="grid gap-3 lg:grid-cols-12">
 
                         {/* stat cards, each a different light shade */}
@@ -321,11 +371,12 @@ export default function DashboardPage({ onLogout }) {
                         <div className={`${card} bg-[#E8D6E6] lg:col-span-3`}>
                             <div className="flex items-center justify-between">
                                 <h2 className="font-semibold">Deadlines</h2>
-                                <button onClick={() => setView("tasks")} className="text-xs font-medium text-[#6B4A6C] hover:underline">View all</button>
+                                <button onClick={() => go("tasks")} className="text-xs font-medium text-[#6B4A6C] hover:underline">View all</button>
                             </div>
                             <div className="mt-4 flex flex-col gap-2.5">
+                                {deadlines.length === 0 && <p className="py-6 text-center text-sm text-[#7D557A]">Nothing pending. 🎉</p>}
                                 {deadlines.map((t) => {
-                                    const d = daysLeft(t.due)
+                                    const d = daysLeft(t.due, today)
                                     return (
                                         <div key={t.id} className={`${inner} flex items-center gap-3 p-3`}>
                                             <div className="min-w-0 flex-1">
@@ -340,105 +391,73 @@ export default function DashboardPage({ onLogout }) {
                         </div>
 
                         {/* timeline */}
-                        <div className={`${card} bg-[#F3EAF1] lg:col-span-9`}><Timeline tasks={tasks} /></div>
+                        <div className={`${card} bg-[#F3EAF1] lg:col-span-9`}><Timeline tasks={tasks} today={today} /></div>
 
-                        {/* meetings */}
-                        <div className={`${card} bg-[#DDC4DB] lg:col-span-3`}>
+                        {/* final reports submitted by employees */}
+                        <div id="final-reports" className={`${card} bg-[#DDC4DB] lg:col-span-3`}>
                             <div className="flex items-center justify-between">
-                                <h2 className="font-semibold">Meetings</h2>
-                                <CalendarClock size={18} className="text-[#6B4A6C]" />
+                                <h2 className="font-semibold">Final reports</h2>
+                                <span className="rounded-full bg-[#2B1A2D] px-2.5 py-0.5 text-xs font-medium text-[#C89BC0]">{reports.length}/{n}</span>
                             </div>
                             <div className="mt-4 flex flex-col gap-2.5">
-                                {meetings.map(([title, where, time]) => (
-                                    <div key={title} className={`${inner} flex items-center gap-3 p-3`}>
-                                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#2B1A2D] text-[#C89BC0]"><Video size={16} /></span>
+                                {reports.length === 0 && <p className="py-6 text-center text-sm text-[#7D557A]">No reports submitted yet.</p>}
+                                {reports.slice(0, 4).map((t) => (
+                                    <a key={t.id} href={t.report.url} target="_blank" rel="noreferrer" title={t.report.originalName} className={`${inner} flex items-center gap-3 p-3 transition hover:bg-white/80`}>
+                                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#2B1A2D] text-[#C89BC0]"><FileText size={16} /></span>
                                         <div className="min-w-0 flex-1">
-                                            <p className="truncate text-sm font-medium">{title}</p>
-                                            <p className="text-xs text-[#7D557A]">{where}</p>
+                                            <p className="truncate text-sm font-medium">{t.title}</p>
+                                            <p className="truncate text-xs text-[#7D557A]">{t.report.submittedBy || t.assignee} · {prettyStamp(t.report.submittedAt)}</p>
                                         </div>
-                                        <span className="text-xs font-medium text-[#6B4A6C]">{time}</span>
-                                    </div>
+                                        <ExternalLink size={14} className="shrink-0 text-[#6B4A6C]" />
+                                    </a>
                                 ))}
+                                {reports.length > 4 && (
+                                    <button onClick={() => go("tasks")} className="text-center text-xs font-medium text-[#6B4A6C] hover:underline">See all {reports.length} in Task management</button>
+                                )}
                             </div>
                         </div>
 
-                        {/* priority */}
-                        <div className={`${card} bg-[#CFAECA] lg:col-span-12`}>
-                            <h2 className="font-semibold">Tasks by priority</h2>
-                            <div className="mt-5 grid gap-6 sm:grid-cols-3">
-                                {byPriority.map(([p, c]) => (
-                                    <div key={p}>
-                                        <div className="mb-1.5 flex justify-between text-sm"><span>{p}</span><b>{c}</b></div>
-                                        <div className="h-3 rounded-full bg-white/50"><div className="h-full rounded-full transition-all" style={{ width: `${n ? (c / n) * 100 : 0}%`, background: p === "Low" ? "#6B4A6C" : PRIORITY_COLOR[p] }} /></div>
-                                    </div>
-                                ))}
+                        {/* team progress */}
+                        <div className={`${card} bg-[#EFE4EC] lg:col-span-12`}>
+                            <div className="flex items-center justify-between">
+                                <div className="flex items-center gap-2">
+                                    <Users size={18} className="text-[#6B4A6C]" />
+                                    <h2 className="font-semibold">Team progress</h2>
+                                </div>
+                                <button onClick={() => go("teams")} className="text-xs font-medium text-[#6B4A6C] hover:underline">Manage teams</button>
                             </div>
+                            {teams.length === 0 ? (
+                                <p className="mt-4 py-4 text-center text-sm text-[#7D557A]">
+                                    No teams yet. <button onClick={() => go("teams")} className="font-semibold underline">Create a team</button> to track progress here.
+                                </p>
+                            ) : (
+                                <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                                    {teams.map((team) => {
+                                        const st = team.stats || { total: 0, completed: 0, inProgress: 0, pending: 0 }
+                                        const pct = st.total ? Math.round((st.completed / st.total) * 100) : 0
+                                        return (
+                                            <div key={team._id} className={`${inner} p-4`}>
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <p className="truncate text-sm font-semibold">{team.name}</p>
+                                                    <span className="shrink-0 text-xs font-semibold text-[#2B1A2D]">{pct}%</span>
+                                                </div>
+                                                <p className="mt-0.5 text-xs text-[#7D557A]">
+                                                    {team.members?.length || 0} {(team.members?.length || 0) === 1 ? "member" : "members"} · {st.total === 0 ? "No tasks yet" : `${st.completed} of ${st.total} done`}
+                                                </p>
+                                                <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-white">
+                                                    <div className="h-full rounded-full bg-[#2B1A2D] transition-all" style={{ width: `${pct}%` }} />
+                                                </div>
+                                            </div>
+                                        )
+                                    })}
+                                </div>
+                            )}
                         </div>
-                    </div>
-                )}
-
-                {/* TASK MANAGEMENT */}
-                {view === "tasks" && (
-                    <div className={`${card} bg-[#EFE4EC]`}>
-                        <div className="mb-4 flex flex-wrap gap-3">
-                            <select value={fStatus} onChange={(e) => setFStatus(e.target.value)} className={lfield}>
-                                {["All", ...STATUSES].map((s) => <option key={s} value={s}>{s === "All" ? "All statuses" : s}</option>)}
-                            </select>
-                            <select value={fPriority} onChange={(e) => setFPriority(e.target.value)} className={lfield}>
-                                {["All", ...PRIORITIES].map((p) => <option key={p} value={p}>{p === "All" ? "All priorities" : p}</option>)}
-                            </select>
-                            {query && <button onClick={() => setQuery("")} className="flex items-center gap-1.5 rounded-full bg-white/70 px-3 text-xs">“{query}” <X size={13} /></button>}
-                        </div>
-                        <TaskTable tasks={filtered} onEdit={(t) => setModal({ id: t.id, form: { ...t } })} onDelete={setToDelete} onStatus={changeStatus} />
                     </div>
                 )}
             </main>
 
-            {/* CREATE / EDIT MODAL */}
-            {modal && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" onClick={() => setModal(null)}>
-                    <form onSubmit={save} onClick={(e) => e.stopPropagation()} className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-white/10 bg-[#1A0F1B] p-6 shadow-2xl">
-                        <div className="mb-5 flex items-center justify-between">
-                            <h2 className="text-xl font-semibold">{modal.id ? "Edit task" : "Create task"}</h2>
-                            <button type="button" onClick={() => setModal(null)} aria-label="Close" className="rounded-lg p-2 hover:bg-white/10"><X size={18} /></button>
-                        </div>
-                        <div className="flex flex-col gap-4">
-                            <div className="grid gap-2">
-                                <Label htmlFor="title">Title</Label>
-                                <Input id="title" required value={modal.form.title} onChange={(e) => setForm("title", e.target.value)} placeholder="What needs to be done?" className={field} />
-                            </div>
-                            <div className="grid gap-2">
-                                <Label htmlFor="desc">Description</Label>
-                                <textarea id="desc" rows={3} value={modal.form.description} onChange={(e) => setForm("description", e.target.value)} placeholder="Add a few details" className={`${field} h-auto py-2`} />
-                            </div>
-                            <div className="grid grid-cols-2 gap-4">
-                                <div className="grid gap-2"><Label>Assign to</Label><select value={modal.form.assignee} onChange={(e) => setForm("assignee", e.target.value)} className={field}>{USERS.map((u) => <option key={u}>{u}</option>)}</select></div>
-                                <div className="grid gap-2"><Label>Due date</Label><input type="date" value={modal.form.due} onChange={(e) => setForm("due", e.target.value)} className={`${field} [color-scheme:dark]`} /></div>
-                                <div className="grid gap-2"><Label>Priority</Label><select value={modal.form.priority} onChange={(e) => setForm("priority", e.target.value)} className={field}>{PRIORITIES.map((p) => <option key={p}>{p}</option>)}</select></div>
-                                <div className="grid gap-2"><Label>Status</Label><select value={modal.form.status} onChange={(e) => setForm("status", e.target.value)} className={field}>{STATUSES.map((s) => <option key={s}>{s}</option>)}</select></div>
-                            </div>
-                        </div>
-                        <div className="mt-6 flex justify-end gap-3">
-                            <Button type="button" variant="outline" onClick={() => setModal(null)} className="h-11 rounded-full border-white/20 bg-transparent text-[#EFE4EC] hover:bg-white/10 hover:text-[#EFE4EC]">Cancel</Button>
-                            <Button type="submit" className="h-11 rounded-full bg-[#C89BC0] px-6 font-semibold text-[#1A0F1B] hover:bg-[#EFE4EC]">{modal.id ? "Save changes" : "Create task"}</Button>
-                        </div>
-                    </form>
-                </div>
-            )}
-
-            {/* DELETE CONFIRM */}
-            {toDelete && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" onClick={() => setToDelete(null)}>
-                    <div onClick={(e) => e.stopPropagation()} className="w-full max-w-sm rounded-3xl border border-white/10 bg-[#1A0F1B] p-6 shadow-2xl">
-                        <h2 className="text-xl font-semibold">Delete task?</h2>
-                        <p className="mt-2 text-sm text-[#B898B6]">“{toDelete.title}” will be removed permanently.</p>
-                        <div className="mt-6 flex justify-end gap-3">
-                            <Button variant="outline" onClick={() => setToDelete(null)} className="h-11 rounded-full border-white/20 bg-transparent text-[#EFE4EC] hover:bg-white/10 hover:text-[#EFE4EC]">Cancel</Button>
-                            <Button onClick={remove} className="h-11 rounded-full bg-[#E58AB4] px-6 font-semibold text-[#1A0F1B] hover:bg-[#EFE4EC]">Delete</Button>
-                        </div>
-                    </div>
-                </div>
-            )}
+            <ChatWidget />
         </div>
     )
 }

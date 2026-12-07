@@ -16,7 +16,7 @@ export const getUser = () => {
 }
 
 // where each role lands after login
-export const homeFor = (role) => (role === "admin" ? "/dashboard" : "/employee-tasks") // employees land on their task page
+export const homeFor = (role) => (role === "admin" ? "/dashboard" : "/employee-dashboard") // employees land on their dashboard first
 
 export const clearSession = () => {
     KEYS.forEach((k) => {

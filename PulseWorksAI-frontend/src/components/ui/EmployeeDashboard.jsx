@@ -1,28 +1,37 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { Link, useNavigate } from "react-router-dom"
 import {
     LayoutDashboard, ListChecks, LogOut, Menu, ChevronLeft, Search, Bell,
-    Flag, Clock, Loader, CheckCircle2, Video, CalendarClock, PartyPopper, AlertCircle
+    Flag, Clock, Loader, CheckCircle2, FileText, UploadCloud, PartyPopper, AlertCircle,
+    ExternalLink, RefreshCw, Users, Check
 } from "lucide-react"
+import { io } from "socket.io-client"
 import { Button } from "@/components/ui/button"
+import { API_URL, authHeaders, clearSession, getToken, getUser } from "@/lib/auth"
+import ChatWidget from "@/components/ui/ChatWidget"
 
 /*
-  EMPLOYEE DASHBOARD
+  EMPLOYEE DASHBOARD  (the first page an employee sees after login)
 
-  Needs the backend routes:
-    GET   /api/tasks              -> returns ONLY this employee's tasks (filtered server-side)
-    PATCH /api/tasks/:id/status   -> body { status }
+  Backend routes used:
+    GET   /api/tasks              -> ONLY this employee's tasks (the server filters by the login token)
+    PATCH /api/tasks/:id/status   -> body { status }  (own tasks only)
 
-  Reads the token + user saved by the login page (localStorage or sessionStorage).
+  Who is the employee? The user saved by the login page (auth.js). Nothing to pass in.
+  Final reports are uploaded on the "My tasks" page (/employee-tasks).
 
-  Props (all optional):
-    onNavigate(id)  -> id is "dashboard" | "tasks"
-    onLogout()
-    meetings        -> [{ id, title, platform, time }]  (no backend yet, so pass your own or leave empty)
+  Optional props still override the defaults:  onNavigate(id)  onLogout()
 */
 
-const API_URL = "http://localhost:3000/api"
 const STATUSES = ["Pending", "In Progress", "Completed"]
 const PRIORITY_RANK = { High: 0, Medium: 1, Low: 2 }
+const REFRESH_MS = 30000
+
+const PATHS = {
+    dashboard: "/employee-dashboard",
+    tasks: "/employee-tasks",
+    login: "/login",
+}
 
 const PRIORITY_STYLE = {
     High: "bg-[#B83A7A]/15 text-[#B83A7A]",
@@ -51,25 +60,15 @@ const dueKey = (t) => String(t.dueDate).slice(0, 10)
 const dueLabel = (n) =>
     n < 0 ? `${-n}d overdue` : n === 0 ? "Due today" : n === 1 ? "Due tomorrow" : `Due in ${n}d`
 
-const getAuth = () => {
-    try {
-        const token = localStorage.getItem("token") || sessionStorage.getItem("token")
-        const raw = localStorage.getItem("user") || sessionStorage.getItem("user")
-        return { token, user: raw ? JSON.parse(raw) : null }
-    } catch {
-        return { token: null, user: null }
-    }
-}
-
 const greeting = () => {
     const h = new Date().getHours()
     return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"
 }
 
 /* ---------- small pieces ---------- */
-function Card({ className = "", children }) {
+function Card({ className = "", children, ...rest }) {
     return (
-        <div className={`rounded-3xl border border-white/70 bg-[#F3EAF1]/90 p-5 shadow-xl shadow-[#6B4A6C]/10 ${className}`}>
+        <div {...rest} className={`rounded-3xl border border-white/70 bg-[#F3EAF1]/90 p-5 shadow-xl shadow-[#6B4A6C]/10 ${className}`}>
             {children}
         </div>
     )
@@ -139,10 +138,22 @@ function Donut({ counts, total }) {
 }
 
 /* ---------- page ---------- */
-export default function EmployeeDashboard({ onNavigate, onLogout, meetings = [] }) {
-    const { token, user } = useMemo(getAuth, [])
+export default function EmployeeDashboard({ onNavigate, onLogout }) {
+    const navigate = useNavigate()
+    const user = getUser()
+
+    const handleLogout = onLogout ?? (() => {
+        clearSession()
+        navigate(PATHS.login, { replace: true })
+    })
+
     const [navOpen, setNavOpen] = useState(false)
     const [tasks, setTasks] = useState([])
+    const [myTeams, setMyTeams] = useState([])
+    const [serverNotifications, setServerNotifications] = useState([])
+    const [unreadCount, setUnreadCount] = useState(0)
+    const [notifOpen, setNotifOpen] = useState(false)
+    const notifRef = useRef(null)
     const [loading, setLoading] = useState(true)
     const [error, setError] = useState("")
     const [query, setQuery] = useState("")
@@ -150,45 +161,117 @@ export default function EmployeeDashboard({ onNavigate, onLogout, meetings = [] 
 
     const todayKey = fmt(new Date())
     const todayNum = dayNum(todayKey)
-    const firstName = (user?.fullName || "there").split(" ")[0]
+    const fullName = user?.name || "Employee"
+    const firstName = fullName.split(" ")[0]
 
-    /* load my tasks */
-    useEffect(() => {
-        const load = async () => {
-            try {
-                const res = await fetch(`${API_URL}/tasks`, {
-                    headers: { Authorization: `Bearer ${token}` },
-                })
-                if (res.status === 401) return onLogout?.()
-                const body = await res.json().catch(() => [])
-                if (!res.ok) throw new Error(body.error || "Failed to load tasks")
-                setTasks(body)
-            } catch (e) {
-                console.error("Error loading tasks:", e)
-                setError(e.message || "Could not load your tasks")
-            } finally {
-                setLoading(false)
+    /* READ: my tasks + my teams + notifications (silent refresh keeps the page as it is) */
+    const loadTasks = async () => {
+        try {
+            const [res, teamsRes, notifRes] = await Promise.all([
+                fetch(`${API_URL}/tasks`, { headers: authHeaders() }),
+                fetch(`${API_URL}/teams/mine`, { headers: authHeaders() }),
+                fetch(`${API_URL}/notifications`, { headers: authHeaders() }),
+            ])
+            if (res.status === 401 || teamsRes.status === 401 || notifRes.status === 401) return handleLogout()
+            const body = await res.json().catch(() => [])
+            if (!res.ok) throw new Error(body.error || "Failed to load tasks")
+            setTasks(body)
+
+            const teamsBody = await teamsRes.json().catch(() => [])
+            if (teamsRes.ok && Array.isArray(teamsBody)) setMyTeams(teamsBody)
+
+            const notifBody = await notifRes.json().catch(() => ({}))
+            if (notifRes.ok && Array.isArray(notifBody.notifications)) {
+                setServerNotifications(notifBody.notifications)
+                setUnreadCount(Number(notifBody.unread) || 0)
             }
+            setError("")
+        } catch (e) {
+            console.error("Error loading tasks:", e)
+            setError(e instanceof TypeError ? "Cannot reach the server. Is the backend running?" : e.message || "Could not load your tasks")
+        } finally {
+            setLoading(false)
         }
-        load()
+    }
+    useEffect(() => {
+        loadTasks()
+        const onFocus = () => loadTasks()
+        window.addEventListener("focus", onFocus)
+        const timer = setInterval(loadTasks, REFRESH_MS)
+        return () => {
+            window.removeEventListener("focus", onFocus)
+            clearInterval(timer)
+        }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [])
+
+    useEffect(() => {
+        const token = getToken()
+        if (!token) return
+        const socketUrl = API_URL.replace(/\/api\/?$/, "")
+        const socket = io(socketUrl, { auth: { token } })
+
+        socket.on("notification", (notif) => {
+            if (!notif || !notif._id) return
+            setServerNotifications((list) => (list.some((n) => n._id === notif._id) ? list : [notif, ...list]))
+            setUnreadCount((c) => c + 1)
+            loadTasks()
+        })
+
+        return () => {
+            socket.disconnect()
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [])
+
+    useEffect(() => {
+        if (!notifOpen) return
+        const onClick = (e) => {
+            if (notifRef.current && !notifRef.current.contains(e.target)) setNotifOpen(false)
+        }
+        document.addEventListener("mousedown", onClick)
+        return () => document.removeEventListener("mousedown", onClick)
+    }, [notifOpen])
+
+    const markNotificationRead = async (id) => {
+        setServerNotifications((list) => list.map((n) => (n._id === id ? { ...n, read: true } : n)))
+        setUnreadCount((c) => Math.max(0, c - 1))
+        try {
+            await fetch(`${API_URL}/notifications/${id}/read`, { method: "PATCH", headers: authHeaders() })
+        } catch {
+            // best effort
+        }
+    }
+
+    const markAllNotificationsRead = async () => {
+        setServerNotifications((list) => list.map((n) => ({ ...n, read: true })))
+        setUnreadCount(0)
+        try {
+            await fetch(`${API_URL}/notifications/read-all`, { method: "PATCH", headers: authHeaders() })
+        } catch {
+            // best effort
+        }
+    }
 
     /* change status (optimistic, rolls back on failure) */
     const changeStatus = async (id, status) => {
         const previous = tasks
+        setError("")
         setTasks((list) => list.map((t) => (t._id === id ? { ...t, status } : t)))
         try {
             const res = await fetch(`${API_URL}/tasks/${id}/status`, {
                 method: "PATCH",
-                headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                headers: authHeaders({ "Content-Type": "application/json" }),
                 body: JSON.stringify({ status }),
             })
-            if (!res.ok) throw new Error("Failed to update status")
+            if (res.status === 401) return handleLogout()
+            const body = await res.json().catch(() => ({}))
+            if (!res.ok) throw new Error(body.error || "Failed to update status")
+            setTasks((list) => list.map((t) => (t._id === body._id ? body : t)))
         } catch (e) {
-            console.error(e)
+            console.error("Error updating status:", e)
             setTasks(previous)
-            setError("Could not update the task status. Please try again.")
+            setError(e.message || "Could not update the task status. Please try again.")
         }
     }
 
@@ -212,6 +295,13 @@ export default function EmployeeDashboard({ onNavigate, onLogout, meetings = [] 
         .slice(0, 3)
 
     const deadlines = [...open].sort((a, b) => a.days - b.days).slice(0, 4)
+
+    // final reports: how many are in, and which tasks still need one (finished tasks first)
+    const submitted = tasks.filter((t) => t.report?.url).length
+    const needReport = useMemo(() => {
+        const rank = { "Completed": 0, "In Progress": 1, "Pending": 2 }
+        return withDays.filter((t) => !t.report?.url).sort((a, b) => rank[a.status] - rank[b.status] || a.days - b.days)
+    }, [withDays])
 
     const visible = withDays
         .filter((t) => {
@@ -244,7 +334,11 @@ export default function EmployeeDashboard({ onNavigate, onLogout, meetings = [] 
     }, [withDays, todayKey])
 
     const notifications = overdue.length + open.filter((t) => t.days === 1).length
-    const go = (id) => { onNavigate?.(id); setNavOpen(false) }
+    const go = (id) => {
+        if (onNavigate) onNavigate(id)
+        else navigate(PATHS[id] || PATHS.dashboard)
+        setNavOpen(false)
+    }
 
     return (
         <div className="flex min-h-screen gap-3 bg-cover bg-fixed bg-center p-3 text-[#1F1220]" style={{ backgroundImage: "url(/background2.jpg), linear-gradient(180deg,#E6DCEF,#C7B3DC)" }}>
@@ -273,7 +367,7 @@ export default function EmployeeDashboard({ onNavigate, onLogout, meetings = [] 
                         </button>
                     ))}
                 </nav>
-                <button onClick={onLogout} title="Log out" className={`mt-auto flex items-center gap-3 rounded-2xl p-3 text-sm font-medium text-[#EFE4EC]/70 transition hover:bg-white/10 ${navOpen ? "" : "justify-center"}`}>
+                <button onClick={handleLogout} title="Log out" className={`mt-auto flex items-center gap-3 rounded-2xl p-3 text-sm font-medium text-[#EFE4EC]/70 transition hover:bg-white/10 ${navOpen ? "" : "justify-center"}`}>
                     <LogOut size={20} className="shrink-0" />{navOpen && "Log out"}
                 </button>
             </aside>
@@ -294,16 +388,65 @@ export default function EmployeeDashboard({ onNavigate, onLogout, meetings = [] 
                         />
                     </div>
                     <div className="ml-auto flex items-center gap-3">
-                        <span className="relative flex h-11 w-11 items-center justify-center rounded-full border border-white/80 bg-white/80">
-                            <Bell size={18} />
-                            {notifications > 0 && <span className="absolute right-2.5 top-2.5 h-2.5 w-2.5 rounded-full bg-[#B83A7A]" />}
-                        </span>
+                        <button onClick={loadTasks} aria-label="Refresh" title="Refresh" className="flex h-11 w-11 items-center justify-center rounded-full border border-white/80 bg-white/80 hover:bg-white">
+                            <RefreshCw size={17} />
+                        </button>
+                        <div ref={notifRef} className="relative">
+                            <button
+                                onClick={() => setNotifOpen((o) => !o)}
+                                aria-label="Notifications"
+                                title={unreadCount ? `${unreadCount} unread notification(s)` : notifications ? `${notifications} task(s) need attention` : "Notifications"}
+                                className="relative flex h-11 w-11 items-center justify-center rounded-full border border-white/80 bg-white/80 hover:bg-white"
+                            >
+                                <Bell size={18} />
+                                {(unreadCount > 0 || notifications > 0) && (
+                                    <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#B83A7A] px-1 text-[10px] font-bold text-white">
+                                        {unreadCount > 0 ? unreadCount : notifications}
+                                    </span>
+                                )}
+                            </button>
+
+                            {notifOpen && (
+                                <div className="absolute right-0 z-50 mt-2 w-80 overflow-hidden rounded-3xl border border-white/80 bg-[#F3EAF1] shadow-2xl shadow-[#2B1A2D]/25 sm:w-96">
+                                    <div className="flex items-center justify-between border-b border-[#D8C2D6]/60 px-4 py-3">
+                                        <p className="text-sm font-semibold">Notifications</p>
+                                        {unreadCount > 0 && (
+                                            <button onClick={markAllNotificationsRead} className="inline-flex items-center gap-1 text-xs font-semibold text-[#6B4A6C] hover:underline">
+                                                <Check size={13} /> Mark all read
+                                            </button>
+                                        )}
+                                    </div>
+                                    <div className="max-h-80 divide-y divide-[#D8C2D6]/40 overflow-y-auto">
+                                        {serverNotifications.length === 0 ? (
+                                            <p className="px-4 py-8 text-center text-xs text-[#7D557A]">No notifications yet.</p>
+                                        ) : (
+                                            serverNotifications.map((n) => (
+                                                <button
+                                                    key={n._id}
+                                                    onClick={() => !n.read && markNotificationRead(n._id)}
+                                                    className={`flex w-full items-start gap-2.5 px-4 py-3 text-left transition hover:bg-white/70 ${n.read ? "opacity-70" : "bg-white/85"}`}
+                                                >
+                                                    <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${n.read ? "bg-transparent" : "bg-[#B83A7A]"}`} />
+                                                    <span className="min-w-0 flex-1">
+                                                        <span className="block text-xs font-semibold text-[#1F1220]">{n.title}</span>
+                                                        {n.message && <span className="mt-0.5 block truncate text-xs text-[#6B4A6C]">{n.message}</span>}
+                                                        <span className="mt-1 block text-[10px] text-[#7D557A]">
+                                                            {new Date(n.createdAt).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}
+                                                        </span>
+                                                    </span>
+                                                </button>
+                                            ))
+                                        )}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
                         <div className="flex items-center gap-3 rounded-full border border-white/80 bg-white/80 py-1.5 pl-1.5 pr-5">
                             <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#2B1A2D] text-sm font-semibold text-[#EFE4EC]">
                                 {firstName[0]?.toUpperCase()}
                             </span>
                             <span className="hidden leading-tight sm:block">
-                                <span className="block text-sm font-semibold">{user?.fullName || "Employee"}</span>
+                                <span className="block text-sm font-semibold">{fullName}</span>
                                 <span className="block text-xs text-[#7D557A]">Employee</span>
                             </span>
                         </div>
@@ -323,6 +466,7 @@ export default function EmployeeDashboard({ onNavigate, onLogout, meetings = [] 
                 {error && (
                     <div className="mb-5 flex items-center gap-2 rounded-xl border border-[#B83A7A]/30 bg-[#B83A7A]/10 px-4 py-3 text-sm text-[#B83A7A]">
                         <AlertCircle size={18} className="shrink-0" /> {error}
+                        <button onClick={loadTasks} className="ml-auto font-semibold underline">Retry</button>
                     </div>
                 )}
 
@@ -340,8 +484,8 @@ export default function EmployeeDashboard({ onNavigate, onLogout, meetings = [] 
                                 {focus.length === 0 ? (
                                     <div className="flex h-full min-h-[200px] flex-col items-center justify-center gap-2 text-center">
                                         <PartyPopper size={34} className="text-[#C89BC0]" />
-                                        <p className="text-lg font-semibold">You're all caught up</p>
-                                        <p className="text-sm text-[#EFE4EC]/60">No open tasks right now.</p>
+                                        <p className="text-lg font-semibold">{loading ? "Loading…" : "You're all caught up"}</p>
+                                        {!loading && <p className="text-sm text-[#EFE4EC]/60">No open tasks right now.</p>}
                                     </div>
                                 ) : (
                                     <ul className="mt-4 flex flex-col gap-3">
@@ -405,7 +549,9 @@ export default function EmployeeDashboard({ onNavigate, onLogout, meetings = [] 
                             <ul className="mt-4 flex flex-col gap-2">
                                 {loading && <li className="py-8 text-center text-sm text-[#7D557A]">Loading…</li>}
                                 {!loading && visible.length === 0 && (
-                                    <li className="py-8 text-center text-sm text-[#7D557A]">No tasks to show here.</li>
+                                    <li className="py-8 text-center text-sm text-[#7D557A]">
+                                        {tasks.length === 0 ? "No tasks assigned to you yet." : "No tasks to show here."}
+                                    </li>
                                 )}
                                 {visible.map((t) => (
                                     <li key={t._id} className="flex flex-wrap items-center gap-3 rounded-2xl bg-white/80 px-4 py-3">
@@ -413,8 +559,18 @@ export default function EmployeeDashboard({ onNavigate, onLogout, meetings = [] 
                                             <p className={`truncate font-medium ${t.status === "Completed" ? "text-[#7D557A] line-through" : ""}`}>{t.title}</p>
                                             <p className={`text-xs ${t.days < 0 && t.status !== "Completed" ? "font-semibold text-[#B83A7A]" : "text-[#7D557A]"}`}>
                                                 {t.status === "Completed" ? "Done" : dueLabel(t.days)}
+                                                {t.team?.name ? ` · ${t.team.name}` : ""}
                                             </p>
                                         </div>
+                                        {t.report?.url ? (
+                                            <a href={t.report.url} target="_blank" rel="noreferrer" title={t.report.originalName} className="flex items-center gap-1 rounded-full bg-[#2B1A2D] px-3 py-1 text-[11px] font-medium text-[#EFE4EC] hover:bg-[#6B4A6C]">
+                                                <FileText size={12} className="text-[#C89BC0]" /> Report
+                                            </a>
+                                        ) : t.status === "Completed" ? (
+                                            <Link to={PATHS.tasks} className="flex items-center gap-1 rounded-full border border-[#B83A7A]/40 px-3 py-1 text-[11px] font-medium text-[#B83A7A] hover:bg-[#B83A7A]/10">
+                                                <UploadCloud size={12} /> Upload report
+                                            </Link>
+                                        ) : null}
                                         <span className={`rounded-full px-3 py-1 text-[11px] font-semibold ${PRIORITY_STYLE[t.priority]}`}>{t.priority}</span>
                                         <StatusSelect value={t.status} onChange={(s) => changeStatus(t._id, s)} />
                                     </li>
@@ -447,6 +603,36 @@ export default function EmployeeDashboard({ onNavigate, onLogout, meetings = [] 
                     {/* RIGHT COLUMN */}
                     <div className="flex min-w-0 flex-col gap-3">
 
+                        {/* MY TEAMS */}
+                        <Card>
+                            <div className="flex items-center gap-2">
+                                <Users size={18} className="text-[#6B4A6C]" />
+                                <p className="text-lg font-semibold">My teams</p>
+                                <span className="ml-auto rounded-full bg-[#2B1A2D] px-2.5 py-0.5 text-xs font-medium text-[#C89BC0]">{myTeams.length}</span>
+                            </div>
+                            <ul className="mt-4 flex flex-col gap-2.5">
+                                {myTeams.length === 0 && (
+                                    <li className="py-4 text-center text-sm text-[#7D557A]">You are not in any team yet.</li>
+                                )}
+                                {myTeams.map((team) => (
+                                    <li key={team._id} className="rounded-2xl bg-white/80 p-3.5">
+                                        <p className="text-sm font-semibold">{team.name}</p>
+                                        {team.description && <p className="mt-0.5 text-xs text-[#6B4A6C]">{team.description}</p>}
+                                        <div className="mt-2.5 flex flex-wrap gap-1.5">
+                                            {(team.members || []).map((m) => (
+                                                <span key={m._id} className="inline-flex items-center gap-1 rounded-full bg-[#E3D1E1] px-2.5 py-0.5 text-[11px] font-medium text-[#2B1A2D]">
+                                                    <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#2B1A2D] text-[9px] font-semibold text-[#EFE4EC]">
+                                                        {(m.name || "?")[0].toUpperCase()}
+                                                    </span>
+                                                    {m.name}
+                                                </span>
+                                            ))}
+                                        </div>
+                                    </li>
+                                ))}
+                            </ul>
+                        </Card>
+
                         {/* DEADLINES */}
                         <Card>
                             <p className="text-lg font-semibold">Deadlines</p>
@@ -466,29 +652,41 @@ export default function EmployeeDashboard({ onNavigate, onLogout, meetings = [] 
                             </ul>
                         </Card>
 
-                        {/* MEETINGS */}
+                        {/* FINAL REPORTS */}
                         <Card className="bg-[#E3D1E1]/80">
                             <div className="flex items-center">
-                                <p className="text-lg font-semibold">Meetings</p>
-                                <CalendarClock size={18} className="ml-auto text-[#6B4A6C]" />
+                                <p className="text-lg font-semibold">Final reports</p>
+                                <span className="ml-auto rounded-full bg-[#2B1A2D] px-2.5 py-0.5 text-xs font-medium text-[#C89BC0]">{submitted}/{tasks.length}</span>
                             </div>
                             <ul className="mt-4 flex flex-col gap-2">
-                                {meetings.length === 0 && <li className="py-4 text-center text-sm text-[#7D557A]">No meetings scheduled.</li>}
-                                {meetings.map((m) => (
-                                    <li key={m.id} className="flex items-center gap-3 rounded-2xl bg-white/80 px-4 py-3">
-                                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#2B1A2D] text-[#EFE4EC]"><Video size={18} /></span>
-                                        <div className="min-w-0 flex-1">
-                                            <p className="truncate text-sm font-semibold">{m.title}</p>
-                                            <p className="text-xs text-[#7D557A]">{m.platform}</p>
-                                        </div>
-                                        <span className="text-xs font-medium">{m.time}</span>
+                                {tasks.length === 0 && <li className="py-4 text-center text-sm text-[#7D557A]">No tasks yet.</li>}
+                                {tasks.length > 0 && needReport.length === 0 && (
+                                    <li className="py-4 text-center text-sm text-[#7D557A]">All reports submitted. 🎉</li>
+                                )}
+                                {needReport.slice(0, 4).map((t) => (
+                                    <li key={t._id}>
+                                        <Link to={PATHS.tasks} className="flex items-center gap-3 rounded-2xl bg-white/80 px-4 py-3 transition hover:bg-white">
+                                            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#2B1A2D] text-[#EFE4EC]"><UploadCloud size={18} /></span>
+                                            <span className="min-w-0 flex-1">
+                                                <span className="block truncate text-sm font-semibold">{t.title}</span>
+                                                <span className={`block text-xs ${t.status === "Completed" ? "font-semibold text-[#B83A7A]" : "text-[#7D557A]"}`}>
+                                                    {t.status === "Completed" ? "Done · report needed" : "Report not submitted"}
+                                                </span>
+                                            </span>
+                                            <ExternalLink size={14} className="shrink-0 text-[#6B4A6C]" />
+                                        </Link>
                                     </li>
                                 ))}
+                                {needReport.length > 4 && (
+                                    <li className="text-center text-xs font-medium text-[#6B4A6C]">+{needReport.length - 4} more on My tasks</li>
+                                )}
                             </ul>
                         </Card>
                     </div>
                 </div>
             </main>
+
+            <ChatWidget />
         </div>
     )
 }

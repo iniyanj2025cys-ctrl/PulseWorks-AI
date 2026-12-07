@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import {
-    ClipboardList, LogOut, Menu, ChevronLeft, X, AlertCircle,
+    LayoutDashboard, ClipboardList, LogOut, Menu, ChevronLeft, X, AlertCircle,
     CheckCircle2, Inbox, UploadCloud, FileText, CalendarDays, RefreshCw,
-    ExternalLink, User
+    ExternalLink, User, Users
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import ChatWidget from "@/components/ui/ChatWidget"
@@ -16,7 +16,8 @@ import { API_URL, authHeaders, clearSession, getUser } from "@/lib/auth"
     GET  /api/tasks                     -> tasks assigned to the logged-in employee
     POST /api/tasks/:id/report          -> multipart: report (file), note
 
-  This is the employee's home/dashboard (auth.js homeFor("employee") = "/employee-tasks").
+  Opened from the employee dashboard sidebar ("My tasks"). Employees land on
+  /employee-dashboard first after login (auth.js homeFor).
   Add this route in App.jsx:
     <Route path="/employee-tasks" element={<ProtectedRoute roles={["employee"]}><EmployeeTasksPage /></ProtectedRoute>} />
 
@@ -30,11 +31,13 @@ const MAX_MB = 10
 const ALLOWED_EXT = [".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".csv", ".png", ".jpg", ".jpeg", ".zip"]
 
 const PATHS = {
+    dashboard: "/employee-dashboard",
     tasks: "/employee-tasks",
     login: "/login",
 }
 
 const nav = [
+    ["dashboard", "Dashboard", LayoutDashboard],
     ["tasks", "My tasks", ClipboardList],
 ]
 
@@ -279,7 +282,7 @@ export default function EmployeeTasksPage() {
                 <div className="mb-5 flex flex-wrap items-center gap-3">
                     <button onClick={() => setNavOpen(true)} aria-label="Open menu" className="rounded-xl border border-white/70 bg-white/60 p-2.5 md:hidden"><Menu size={18} /></button>
                     <div>
-                        <h1 className="text-3xl font-semibold">My Dashboard</h1>
+                        <h1 className="text-3xl font-semibold">My Assigned Tasks</h1>
                         <p className="flex items-center gap-1.5 text-sm text-[#6B4A6C]">
                             <User size={14} /> {name}
                         </p>
@@ -331,7 +334,14 @@ export default function EmployeeTasksPage() {
                         return (
                             <button key={t._id} onClick={() => openTask(t)} className="flex flex-col rounded-3xl border border-white/70 bg-[#F3EAF1]/90 p-5 text-left shadow-lg shadow-[#6B4A6C]/10 transition hover:-translate-y-0.5 hover:bg-white hover:shadow-xl">
                                 <div className="flex items-center justify-between gap-2">
-                                    <PriorityTag priority={t.priority} />
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                        <PriorityTag priority={t.priority} />
+                                        {t.team?.name && (
+                                            <span className="inline-flex items-center gap-1 rounded-full bg-[#E3D1E1] px-2.5 py-1 text-[11px] font-medium text-[#2B1A2D]">
+                                                <Users size={11} /> {t.team.name}
+                                            </span>
+                                        )}
+                                    </div>
                                     <StatusPill status={t.status} />
                                 </div>
                                 <h3 className={`mt-3 text-lg font-semibold ${t.status === "Completed" ? "text-[#7D557A]" : ""}`}>{t.title}</h3>
@@ -365,6 +375,7 @@ export default function EmployeeTasksPage() {
                         <Detail label="DESCRIPTION"><p className="whitespace-pre-wrap leading-6">{selected.description}</p></Detail>
                         <div className="grid gap-4 sm:grid-cols-2">
                             <Detail label="ASSIGNED TO">{selected.assignedEmployee}</Detail>
+                            <Detail label="TEAM">{selected.team?.name || "Individual"}</Detail>
                             <Detail label="DUE DATE">{prettyDate(selected)}</Detail>
                             <Detail label="CREATED">{prettyStamp(selected.createdAt)}</Detail>
                             <Detail label="LAST UPDATED">{prettyStamp(selected.updatedAt)}</Detail>

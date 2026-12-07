@@ -16,6 +16,7 @@ import TaskFormPage from './components/ui/TaskForms'
 import Employee from './components/ui/Employee'
 import TaskManagementPage from './components/ui/TaskManagementPage'
 import EmployeeTasksPage from './components/ui/EmployeeTasksPage'
+import TeamsPage from './components/ui/teamsPage'
 import ProtectedRoute from "./components/ui/ProtectedRoute"
 
 import ChatWidget from './components/ui/ChatWidget'
@@ -31,6 +32,7 @@ function App() {
         <Route path="/dashboard" element={<ProtectedRoute roles={["admin"]}><DashboardPage /></ProtectedRoute>} />
         <Route path="/taskform" element={<ProtectedRoute roles={["admin"]}><TaskFormPage /></ProtectedRoute>} />
         <Route path="/task-management" element={<ProtectedRoute roles={["admin"]}><TaskManagementPage /></ProtectedRoute>} />
+        <Route path="/teams" element={<ProtectedRoute roles={["admin"]}><TeamsPage /></ProtectedRoute>} />
         <Route path="/employee" element={<ProtectedRoute roles={["admin"]}><Employee /></ProtectedRoute>} />
         <Route path="/employee-dashboard" element={<ProtectedRoute roles={["employee"]}><EmployeeDashboard /></ProtectedRoute>} />
         <Route path="/employee-tasks" element={<ProtectedRoute roles={["employee"]}><EmployeeTasksPage /></ProtectedRoute>} />

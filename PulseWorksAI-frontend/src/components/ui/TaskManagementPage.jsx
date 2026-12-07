@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react"
-import { useNavigate } from "react-router-dom"
+import { useNavigate, useSearchParams } from "react-router-dom"
 import {
-    LayoutDashboard, ListChecks, ClipboardPlus, LogOut, Menu, ChevronLeft,
+    LayoutDashboard, ListChecks, ClipboardPlus, Users, LogOut, Menu, ChevronLeft,
     Search, Plus, Eye, Pencil, Trash2, X, AlertCircle, CheckCircle2, Inbox,
     FileText, ExternalLink, RefreshCw
 } from "lucide-react"
@@ -38,6 +38,7 @@ const PATHS = {
     dashboard: "/dashboard",
     tasks: "/task-management",
     create: "/taskform",
+    teams: "/teams",
     employeeDashboard: "/employee-dashboard",
     employee: "/employee",
     login: "/login",
@@ -58,6 +59,7 @@ const nav = [
     ["dashboard", "Dashboard", LayoutDashboard],
     ["tasks", "Task management", ListChecks],
     ["create", "Create task", ClipboardPlus],
+    ["teams", "Teams", Users],
 ]
 
 /* ---------- helpers ---------- */
@@ -129,6 +131,7 @@ function Detail({ label, children }) {
 /* ---------- page ---------- */
 export default function TaskManagementPage({ onNavigate, onEdit, onLogout }) {
     const navigate = useNavigate()
+    const [params] = useSearchParams() // /task-management?q=word  (used by the dashboard search box)
 
     // built-in navigation (props override these if a parent passes them)
     const goTo = onNavigate ?? ((id) => navigate(PATHS[id] || "/dashboard"))
@@ -141,14 +144,16 @@ export default function TaskManagementPage({ onNavigate, onEdit, onLogout }) {
 
     const [navOpen, setNavOpen] = useState(false)
     const [tasks, setTasks] = useState([])
+    const [teams, setTeams] = useState([])
     const [loading, setLoading] = useState(true)
     const [error, setError] = useState("")
     const [notice, setNotice] = useState("")
 
-    const [query, setQuery] = useState("")
+    const [query, setQuery] = useState(params.get("q") || "")
     const [statusFilter, setStatusFilter] = useState("All")
     const [priorityFilter, setPriorityFilter] = useState("All")
     const [reportFilter, setReportFilter] = useState("All")
+    const [teamFilter, setTeamFilter] = useState("All")
 
     const [viewing, setViewing] = useState(null)       // task shown in the View modal
     const [viewLoading, setViewLoading] = useState(false)
@@ -157,15 +162,20 @@ export default function TaskManagementPage({ onNavigate, onEdit, onLogout }) {
 
     const todayNum = dayNum(fmt(new Date()))
 
-    /* READ: load all tasks */
+    /* READ: load all tasks + teams */
     const loadTasks = async () => {
         setError("")
         try {
-            const res = await fetch(`${API_URL}/tasks`, { headers: authHeaders() })
-            if (res.status === 401) return handleLogout()
+            const [res, tRes] = await Promise.all([
+                fetch(`${API_URL}/tasks`, { headers: authHeaders() }),
+                fetch(`${API_URL}/teams`, { headers: authHeaders() }),
+            ])
+            if (res.status === 401 || tRes.status === 401) return handleLogout()
             const body = await res.json().catch(() => [])
+            const tBody = await tRes.json().catch(() => [])
             if (!res.ok) throw new Error(body.error || "Failed to load tasks")
             setTasks(body)
+            if (tRes.ok && Array.isArray(tBody)) setTeams(tBody)
         } catch (e) {
             console.error("Error loading tasks:", e)
             setError(e.message || "Could not load tasks")
@@ -251,14 +261,17 @@ export default function TaskManagementPage({ onNavigate, onEdit, onLogout }) {
             if (priorityFilter !== "All" && t.priority !== priorityFilter) return false
             if (reportFilter === "Submitted" && !t.report?.url) return false
             if (reportFilter === "Not submitted" && t.report?.url) return false
+            if (teamFilter === "None" && t.team) return false
+            if (teamFilter !== "All" && teamFilter !== "None" && String(t.team?._id || "") !== teamFilter) return false
             if (!q) return true
             return (
                 t.title.toLowerCase().includes(q) ||
                 (t.description || "").toLowerCase().includes(q) ||
-                (t.assignedEmployee || "").toLowerCase().includes(q)
+                (t.assignedEmployee || "").toLowerCase().includes(q) ||
+                (t.team?.name || "").toLowerCase().includes(q)
             )
         })
-    }, [tasks, query, statusFilter, priorityFilter, reportFilter])
+    }, [tasks, query, statusFilter, priorityFilter, reportFilter, teamFilter])
 
     const go = (id) => { goTo(id); setNavOpen(false) }
     const daysLeft = (t) => dayNum(dueKey(t)) - todayNum
@@ -365,15 +378,21 @@ export default function TaskManagementPage({ onNavigate, onEdit, onLogout }) {
                             <option value="Submitted">Report submitted</option>
                             <option value="Not submitted">No report yet</option>
                         </select>
+                        <select aria-label="Filter by team" value={teamFilter} onChange={(e) => setTeamFilter(e.target.value)} className="h-11 rounded-full border border-[#D8C2D6] bg-white px-4 text-sm outline-none focus:ring-2 focus:ring-[#C89BC0]/50">
+                            <option value="All">All teams</option>
+                            <option value="None">Individual (no team)</option>
+                            {teams.map((tm) => <option key={tm._id} value={tm._id}>{tm.name}</option>)}
+                        </select>
                     </div>
 
                     {/* TABLE */}
                     <div className="mt-4 overflow-x-auto">
-                        <table className="w-full min-w-[960px] border-separate border-spacing-y-2 text-left text-sm">
+                        <table className="w-full min-w-[1060px] border-separate border-spacing-y-2 text-left text-sm">
                             <thead>
                                 <tr className="text-xs font-semibold tracking-wider text-[#7D557A]">
                                     <th className="px-4 pb-1">TASK</th>
                                     <th className="px-4 pb-1">ASSIGNED TO</th>
+                                    <th className="px-4 pb-1">TEAM</th>
                                     <th className="px-4 pb-1">PRIORITY</th>
                                     <th className="px-4 pb-1">DUE DATE</th>
                                     <th className="px-4 pb-1">STATUS</th>
@@ -383,12 +402,12 @@ export default function TaskManagementPage({ onNavigate, onEdit, onLogout }) {
                             </thead>
                             <tbody>
                                 {loading && (
-                                    <tr><td colSpan={7} className="py-12 text-center text-[#7D557A]">Loading tasks…</td></tr>
+                                    <tr><td colSpan={8} className="py-12 text-center text-[#7D557A]">Loading tasks…</td></tr>
                                 )}
 
                                 {!loading && visible.length === 0 && (
                                     <tr>
-                                        <td colSpan={7} className="py-12 text-center">
+                                        <td colSpan={8} className="py-12 text-center">
                                             <Inbox size={34} className="mx-auto text-[#C89BC0]" />
                                             <p className="mt-2 font-semibold">{tasks.length === 0 ? "No tasks yet" : "No tasks match your filters"}</p>
                                             <p className="text-xs text-[#7D557A]">
@@ -419,6 +438,15 @@ export default function TaskManagementPage({ onNavigate, onEdit, onLogout }) {
                                                     </span>
                                                     {t.assignedEmployee}
                                                 </span>
+                                            </td>
+                                            <td className="px-4 py-3">
+                                                {t.team?.name ? (
+                                                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E3D1E1] px-3 py-1 text-xs font-medium text-[#2B1A2D]">
+                                                        <Users size={12} /> {t.team.name}
+                                                    </span>
+                                                ) : (
+                                                    <span className="text-xs text-[#7D557A]">—</span>
+                                                )}
                                             </td>
                                             <td className="px-4 py-3"><PriorityTag priority={t.priority} /></td>
                                             <td className="px-4 py-3">
@@ -480,6 +508,7 @@ export default function TaskManagementPage({ onNavigate, onEdit, onLogout }) {
                         <Detail label="DESCRIPTION"><p className="whitespace-pre-wrap leading-6">{viewing.description}</p></Detail>
                         <div className="grid gap-4 sm:grid-cols-2">
                             <Detail label="ASSIGNED TO">{viewing.assignedEmployee}</Detail>
+                            <Detail label="TEAM">{viewing.team?.name || "Individual (no team)"}</Detail>
                             <Detail label="DUE DATE">{prettyDate(viewing)}</Detail>
                             <Detail label="CREATED">{prettyStamp(viewing.createdAt)}</Detail>
                             <Detail label="LAST UPDATED">{prettyStamp(viewing.updatedAt)}</Detail>
