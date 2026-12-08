@@ -17,6 +17,7 @@ import Employee from './components/ui/Employee'
 import TaskManagementPage from './components/ui/TaskManagementPage'
 import EmployeeTasksPage from './components/ui/EmployeeTasksPage'
 import TeamsPage from './components/ui/teamsPage'
+import EmployeeTeamsPage from './components/ui/EmployeeTeamsPage'
 import ProtectedRoute from "./components/ui/ProtectedRoute"
 
 import ChatWidget from './components/ui/ChatWidget'
@@ -36,6 +37,7 @@ function App() {
         <Route path="/employee" element={<ProtectedRoute roles={["admin"]}><Employee /></ProtectedRoute>} />
         <Route path="/employee-dashboard" element={<ProtectedRoute roles={["employee"]}><EmployeeDashboard /></ProtectedRoute>} />
         <Route path="/employee-tasks" element={<ProtectedRoute roles={["employee"]}><EmployeeTasksPage /></ProtectedRoute>} />
+        <Route path="/employee-teams" element={<ProtectedRoute roles={["employee"]}><EmployeeTeamsPage /></ProtectedRoute>} />
         <Route path="/register" element={<ProtectedRoute roles={["employee"]}><RegisterDemo /></ProtectedRoute>} />
         <Route path="/login" element={<ProtectedRoute roles={["employee"]}><CardDemo /></ProtectedRoute>} />
 

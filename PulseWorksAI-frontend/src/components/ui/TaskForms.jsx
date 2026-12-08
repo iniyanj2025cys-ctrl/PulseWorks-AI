@@ -2,17 +2,19 @@ import { useEffect, useMemo, useState } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
 import {
     LayoutDashboard, ListChecks, ClipboardPlus, Users, LogOut, Menu, ChevronLeft,
-    AlertCircle, CheckCircle2, User
+    AlertCircle, CheckCircle2, User, FolderKanban
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { API_URL, authHeaders, clearSession } from "@/lib/auth"
 
 /*
-  CREATE / EDIT TASK (admin)
+  CREATE PROJECT / TASK (admin)
 
   Backend routes used:
     GET  /api/employees     -> people to assign to
     GET  /api/teams         -> teams to assign to
+    GET  /api/projects      -> projects available for task association
+    POST /api/projects     -> create a project
     GET  /api/tasks/:id     -> only when editing (/taskform?edit=<id>)
     POST /api/tasks         -> one employee: { ..., assignedEmployeeId }
                                a team:       { ..., teamId, memberIds? }  (each member gets their OWN copy)
@@ -23,7 +25,9 @@ import { API_URL, authHeaders, clearSession } from "@/lib/auth"
 */
 
 const PRIORITIES = ["Low", "Medium", "High"]
+const PROJECT_PRIORITIES = ["Low", "Medium", "High", "Critical"]
 const STATUSES = ["Pending", "In Progress", "Completed"]
+const PROJECT_STATUSES = ["Planning", "Active", "On Hold", "Completed"]
 
 const PATHS = {
     dashboard: "/dashboard",
@@ -37,11 +41,12 @@ const PATHS = {
 const nav = [
     ["dashboard", "Dashboard", LayoutDashboard],
     ["tasks", "Task management", ListChecks],
-    ["create", "Create task", ClipboardPlus],
+    ["create", "Create", ClipboardPlus],
     ["teams", "Teams", Users],
 ]
 
 const blank = { title: "", description: "", priority: "Medium", status: "Pending", dueDate: "" }
+const blankProject = { name: "", domain: "", description: "", clientOrStakeholder: "", priority: "Medium", status: "Planning", startDate: "", dueDate: "", techStack: "", objectives: "" }
 
 const inputCls = "h-11 w-full rounded-xl border border-[#D8C2D6] bg-white px-3 text-sm outline-none placeholder:text-[#7D557A]/60 focus:ring-2 focus:ring-[#C89BC0]/50"
 const errCls = "text-xs font-medium text-[#B83A7A]"
@@ -71,6 +76,7 @@ export default function TaskFormPage({ onLogout }) {
     const [navOpen, setNavOpen] = useState(false)
     const [employees, setEmployees] = useState([])
     const [teams, setTeams] = useState([])
+    const [projects, setProjects] = useState([])
     const [loading, setLoading] = useState(true)
     const [loadError, setLoadError] = useState("")
 
@@ -86,6 +92,12 @@ export default function TaskFormPage({ onLogout }) {
     const [serverError, setServerError] = useState("")
     const [submitting, setSubmitting] = useState(false)
     const [done, setDone] = useState(null)               // success message
+    const [section, setSection] = useState("task")
+    const [projectForm, setProjectForm] = useState(blankProject)
+    const [projectError, setProjectError] = useState("")
+    const [projectDone, setProjectDone] = useState("")
+    const [projectSubmitting, setProjectSubmitting] = useState(false)
+    const [projectId, setProjectId] = useState("")
 
     /* load employees, teams (and the task when editing) */
     useEffect(() => {
@@ -95,19 +107,22 @@ export default function TaskFormPage({ onLogout }) {
                 const calls = [
                     fetch(`${API_URL}/employees`, { headers: authHeaders() }),
                     fetch(`${API_URL}/teams`, { headers: authHeaders() }),
+                    fetch(`${API_URL}/projects`, { headers: authHeaders() }),
                 ]
                 if (editId) calls.push(fetch(`${API_URL}/tasks/${editId}`, { headers: authHeaders() }))
                 const responses = await Promise.all(calls)
                 if (responses.some((r) => r.status === 401)) return handleLogout()
 
-                const [eBody, tBody, taskBody] = await Promise.all(responses.map((r) => r.json().catch(() => ({}))))
+                const [eBody, tBody, pBody, taskBody] = await Promise.all(responses.map((r) => r.json().catch(() => ({}))))
                 if (!responses[0].ok) throw new Error(eBody.error || "Failed to load employees")
                 if (!responses[1].ok) throw new Error(tBody.error || "Failed to load teams")
-                if (editId && !responses[2].ok) throw new Error(taskBody.error || "Failed to load the task")
+                if (!responses[2].ok) throw new Error(pBody.error || "Failed to load projects")
+                if (editId && !responses[3].ok) throw new Error(taskBody.error || "Failed to load the task")
                 if (cancelled) return
 
                 setEmployees(eBody)
                 setTeams(tBody)
+                setProjects(pBody)
                 if (editId) {
                     setForm({
                         title: taskBody.title,
@@ -121,6 +136,7 @@ export default function TaskFormPage({ onLogout }) {
                         eBody.find((e) => e.name.trim().toLowerCase() === String(taskBody.assignedEmployee).trim().toLowerCase())
                     setEmployeeId(match ? match._id : "")
                     setEditingTeam(taskBody.team?.name || "")
+                    setProjectId(taskBody.project?._id || "")
                 }
             } catch (e) {
                 console.error("Error loading form data:", e)
@@ -135,7 +151,9 @@ export default function TaskFormPage({ onLogout }) {
     }, [editId])
 
     const selectedTeam = useMemo(() => teams.find((t) => t._id === teamId), [teams, teamId])
+    const availableTaskProjects = projects
     const set = (key, value) => setForm((f) => ({ ...f, [key]: value }))
+    const setProject = (key, value) => setProjectForm((f) => ({ ...f, [key]: value }))
 
     const chooseTeam = (id) => {
         setTeamId(id)
@@ -144,6 +162,31 @@ export default function TaskFormPage({ onLogout }) {
     }
     const toggleMember = (id) =>
         setMemberIds((list) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]))
+
+    const createProject = async (ev) => {
+        ev.preventDefault()
+        setProjectError("")
+        setProjectDone("")
+        if (!projectForm.name.trim() || !projectForm.domain.trim()) {
+            setProjectError("Project name and domain are required.")
+            return
+        }
+        setProjectSubmitting(true)
+        try {
+            const payload = { ...projectForm, name: projectForm.name.trim(), domain: projectForm.domain.trim(), techStack: projectForm.techStack.split(",").map((item) => item.trim()).filter(Boolean) }
+            const res = await fetch(`${API_URL}/projects`, { method: "POST", headers: authHeaders({ "Content-Type": "application/json" }), body: JSON.stringify(payload) })
+            if (res.status === 401) return handleLogout()
+            const body = await res.json().catch(() => ({}))
+            if (!res.ok) throw new Error(body.error || "Could not create project")
+            setProjects((list) => [body, ...list])
+            setProjectDone(`Project “${body.name}” created.`)
+            setProjectForm(blankProject)
+        } catch (err) {
+            setProjectError(err instanceof TypeError ? "Cannot reach the server. Is the backend running?" : err.message || "Could not create project")
+        } finally {
+            setProjectSubmitting(false)
+        }
+    }
 
     /* validation + submit */
     const validate = () => {
@@ -181,6 +224,7 @@ export default function TaskFormPage({ onLogout }) {
             payload.teamId = teamId
             if (pickMembers) payload.memberIds = memberIds
         }
+        if (projectId) payload.projectId = projectId
 
         setSubmitting(true)
         try {
@@ -207,6 +251,7 @@ export default function TaskFormPage({ onLogout }) {
                 setTeamId("")
                 setPickMembers(false)
                 setMemberIds([])
+                setProjectId("")
                 setErrors({})
             }
         } catch (err) {
@@ -256,10 +301,20 @@ export default function TaskFormPage({ onLogout }) {
                 <div className="mb-5 flex items-center gap-3">
                     <button onClick={() => setNavOpen(true)} aria-label="Open menu" className="rounded-xl border border-white/70 bg-white/60 p-2.5 md:hidden"><Menu size={18} /></button>
                     <div>
-                        <h1 className="text-3xl font-semibold">{editId ? "Edit task" : "Create task"}</h1>
-                        <p className="text-sm text-[#6B4A6C]">{editId ? "Change the details or re-assign the task" : "Assign it to one employee or to a whole team"}</p>
+                        <h1 className="text-3xl font-semibold">{editId ? "Edit task" : "Create"}</h1>
+                        <p className="text-sm text-[#6B4A6C]">{editId ? "Change the details or re-assign the task" : "Create a project or assign a task to your team"}</p>
                     </div>
                 </div>
+
+                {!editId && (
+                    <div className="mb-5 grid max-w-2xl grid-cols-2 gap-2 rounded-2xl border border-white/70 bg-[#F3EAF1]/90 p-2 shadow-lg shadow-[#6B4A6C]/10">
+                        {[["project", "Create project", FolderKanban], ["task", "Create task", ClipboardPlus]].map(([id, label, Icon]) => (
+                            <button key={id} type="button" onClick={() => setSection(id)} aria-pressed={section === id} className={`flex h-11 items-center justify-center gap-2 rounded-xl text-sm font-semibold transition ${section === id ? "bg-[#2B1A2D] text-[#F7F1F6]" : "text-[#6B4A6C] hover:bg-white"}`}>
+                                <Icon size={17} />{label}
+                            </button>
+                        ))}
+                    </div>
+                )}
 
                 {loadError && (
                     <div className="mb-4 flex items-center gap-2 rounded-xl border border-[#B83A7A]/30 bg-[#B83A7A]/10 px-4 py-3 text-sm text-[#B83A7A]">
@@ -269,6 +324,28 @@ export default function TaskFormPage({ onLogout }) {
 
                 {loading ? (
                     <p className="py-16 text-center text-[#7D557A]">Loading…</p>
+                ) : section === "project" && !editId ? (
+                    <form onSubmit={createProject} noValidate className="mx-auto max-w-2xl rounded-3xl border border-white/70 bg-[#F3EAF1]/90 p-6 shadow-xl shadow-[#6B4A6C]/10">
+                        <h2 className="mb-5 text-xl font-semibold">Project details</h2>
+                        {projectDone && <div className="mb-4 flex items-start gap-2 rounded-xl bg-[#2B1A2D] px-4 py-3 text-sm text-[#EFE4EC]"><CheckCircle2 size={18} className="shrink-0 text-[#C89BC0]" />{projectDone}</div>}
+                        {projectError && <div className="mb-4 flex items-start gap-2 rounded-xl border border-[#B83A7A]/30 bg-[#B83A7A]/10 px-4 py-3 text-sm text-[#B83A7A]"><AlertCircle size={18} className="shrink-0" />{projectError}</div>}
+                        <div className="grid gap-5 sm:grid-cols-2">
+                            <Field label="Project name *"><input required value={projectForm.name} maxLength={80} onChange={(e) => setProject("name", e.target.value)} placeholder="e.g. Client portal redesign" className={inputCls} /></Field>
+                            <Field label="Domain *"><input required value={projectForm.domain} maxLength={60} onChange={(e) => setProject("domain", e.target.value)} placeholder="e.g. Web development" className={inputCls} /></Field>
+                            <Field label="Client or stakeholder"><input value={projectForm.clientOrStakeholder} maxLength={80} onChange={(e) => setProject("clientOrStakeholder", e.target.value)} placeholder="Optional" className={inputCls} /></Field>
+                            <Field label="Priority"><select value={projectForm.priority} onChange={(e) => setProject("priority", e.target.value)} className={inputCls}>{PROJECT_PRIORITIES.map((p) => <option key={p}>{p}</option>)}</select></Field>
+                            <Field label="Status"><select value={projectForm.status} onChange={(e) => setProject("status", e.target.value)} className={inputCls}>{PROJECT_STATUSES.map((s) => <option key={s}>{s}</option>)}</select></Field>
+                            <Field label="Start date"><input type="date" value={projectForm.startDate} onChange={(e) => setProject("startDate", e.target.value)} className={inputCls} /></Field>
+                            <Field label="Due date"><input type="date" value={projectForm.dueDate} onChange={(e) => setProject("dueDate", e.target.value)} className={inputCls} /></Field>
+                            <Field label="Tech stack" hint="Separate items with commas"><input value={projectForm.techStack} onChange={(e) => setProject("techStack", e.target.value)} placeholder="React, Node.js, MongoDB" className={inputCls} /></Field>
+                            <div className="sm:col-span-2"><Field label="Description"><textarea rows={3} maxLength={500} value={projectForm.description} onChange={(e) => setProject("description", e.target.value)} placeholder="What is this project about?" className={`${inputCls} h-auto resize-none py-2`} /></Field></div>
+                            <div className="sm:col-span-2"><Field label="Objectives"><textarea rows={3} maxLength={500} value={projectForm.objectives} onChange={(e) => setProject("objectives", e.target.value)} placeholder="What should the project achieve?" className={`${inputCls} h-auto resize-none py-2`} /></Field></div>
+                        </div>
+                        <div className="mt-6 flex gap-3">
+                            <Button type="submit" disabled={projectSubmitting} className="h-12 flex-1 rounded-xl bg-[#2B1A2D] font-semibold text-[#F7F1F6] hover:bg-[#6B4A6C] disabled:opacity-60">{projectSubmitting ? "Creating…" : "Create project"}</Button>
+                            <Button type="button" variant="outline" onClick={() => setProjectForm(blankProject)} className="h-12 rounded-xl border-[#D8C2D6] bg-white px-6 text-[#1F1220] hover:bg-[#F1E4EF] hover:text-[#1F1220]">Clear</Button>
+                        </div>
+                    </form>
                 ) : (
                     <form onSubmit={submit} noValidate className="mx-auto max-w-2xl rounded-3xl border border-white/70 bg-[#F3EAF1]/90 p-6 shadow-xl shadow-[#6B4A6C]/10">
 
@@ -291,6 +368,14 @@ export default function TaskFormPage({ onLogout }) {
 
                             <Field label="Description" error={errors.description} hint={`${form.description.length}/300`}>
                                 <textarea id="task-desc" rows={3} value={form.description} onChange={(e) => set("description", e.target.value)} maxLength={300} placeholder="Add a few details" className={`${inputCls} h-auto resize-none py-2`} />
+                            </Field>
+
+                            <Field label="Project" error={errors.project} hint="Optional: associate this task with a project.">
+                                <select aria-label="Project" value={projectId} onChange={(e) => setProjectId(e.target.value)} className={inputCls}>
+                                    <option value="">No project</option>
+                                    {availableTaskProjects.map((p) => <option key={p._id} value={p._id}>{p.name}</option>)}
+                                </select>
+                                {projects.length === 0 && <span className="text-xs text-[#7D557A]">No projects yet. You can create one using the Create project section.</span>}
                             </Field>
 
                             {/* ASSIGN TO */}

@@ -268,7 +268,8 @@ export default function TaskManagementPage({ onNavigate, onEdit, onLogout }) {
                 t.title.toLowerCase().includes(q) ||
                 (t.description || "").toLowerCase().includes(q) ||
                 (t.assignedEmployee || "").toLowerCase().includes(q) ||
-                (t.team?.name || "").toLowerCase().includes(q)
+                (t.team?.name || "").toLowerCase().includes(q) ||
+                (t.project?.name || "").toLowerCase().includes(q)
             )
         })
     }, [tasks, query, statusFilter, priorityFilter, reportFilter, teamFilter])
@@ -393,6 +394,7 @@ export default function TaskManagementPage({ onNavigate, onEdit, onLogout }) {
                                     <th className="px-4 pb-1">TASK</th>
                                     <th className="px-4 pb-1">ASSIGNED TO</th>
                                     <th className="px-4 pb-1">TEAM</th>
+                                    <th className="px-4 pb-1">PROJECT</th>
                                     <th className="px-4 pb-1">PRIORITY</th>
                                     <th className="px-4 pb-1">DUE DATE</th>
                                     <th className="px-4 pb-1">STATUS</th>
@@ -402,12 +404,12 @@ export default function TaskManagementPage({ onNavigate, onEdit, onLogout }) {
                             </thead>
                             <tbody>
                                 {loading && (
-                                    <tr><td colSpan={8} className="py-12 text-center text-[#7D557A]">Loading tasks…</td></tr>
+                                    <tr><td colSpan={9} className="py-12 text-center text-[#7D557A]">Loading tasks…</td></tr>
                                 )}
 
                                 {!loading && visible.length === 0 && (
                                     <tr>
-                                        <td colSpan={8} className="py-12 text-center">
+                                        <td colSpan={9} className="py-12 text-center">
                                             <Inbox size={34} className="mx-auto text-[#C89BC0]" />
                                             <p className="mt-2 font-semibold">{tasks.length === 0 ? "No tasks yet" : "No tasks match your filters"}</p>
                                             <p className="text-xs text-[#7D557A]">
@@ -447,6 +449,9 @@ export default function TaskManagementPage({ onNavigate, onEdit, onLogout }) {
                                                 ) : (
                                                     <span className="text-xs text-[#7D557A]">—</span>
                                                 )}
+                                            </td>
+                                            <td className="px-4 py-3">
+                                                {t.project?.name ? <span className="inline-flex items-center rounded-full bg-[#F1E4EF] px-3 py-1 text-xs font-medium text-[#6B4A6C]">{t.project.name}</span> : <span className="text-xs text-[#7D557A]">—</span>}
                                             </td>
                                             <td className="px-4 py-3"><PriorityTag priority={t.priority} /></td>
                                             <td className="px-4 py-3">
@@ -509,6 +514,7 @@ export default function TaskManagementPage({ onNavigate, onEdit, onLogout }) {
                         <div className="grid gap-4 sm:grid-cols-2">
                             <Detail label="ASSIGNED TO">{viewing.assignedEmployee}</Detail>
                             <Detail label="TEAM">{viewing.team?.name || "Individual (no team)"}</Detail>
+                            <Detail label="PROJECT">{viewing.project?.name || "No project"}</Detail>
                             <Detail label="DUE DATE">{prettyDate(viewing)}</Detail>
                             <Detail label="CREATED">{prettyStamp(viewing.createdAt)}</Detail>
                             <Detail label="LAST UPDATED">{prettyStamp(viewing.updatedAt)}</Detail>

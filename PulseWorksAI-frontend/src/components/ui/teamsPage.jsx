@@ -39,7 +39,7 @@ const nav = [
     ["teams", "Teams", Users],
 ]
 
-const blank = { id: null, name: "", description: "", memberIds: [] }
+const blank = { id: null, name: "", description: "", memberIds: [], leaderId: "", roles: {} }
 
 /* ---------- small pieces ---------- */
 function Modal({ onClose, children }) {
@@ -125,12 +125,24 @@ export default function TeamsPage({ onLogout }) {
     /* form helpers */
     const openCreate = () => { setForm({ ...blank }); setMemberQuery(""); setFormError("") }
     const openEdit = (t) => {
-        setForm({ id: t._id, name: t.name, description: t.description || "", memberIds: t.members.map((m) => m._id) })
+        setForm({
+            id: t._id,
+            name: t.name,
+            description: t.description || "",
+            memberIds: t.members.map((m) => m._id),
+            leaderId: t.leader?._id || "",
+            roles: Object.fromEntries((t.memberRoles || []).map((entry) => [entry.employee?._id || entry.employee, entry.role])),
+        })
         setMemberQuery("")
         setFormError("")
     }
     const toggleMember = (id) =>
-        setForm((f) => ({ ...f, memberIds: f.memberIds.includes(id) ? f.memberIds.filter((x) => x !== id) : [...f.memberIds, id] }))
+        setForm((f) => ({
+            ...f,
+            memberIds: f.memberIds.includes(id)
+                ? (id === f.leaderId ? f.memberIds : f.memberIds.filter((x) => x !== id))
+                : [...f.memberIds, id],
+        }))
 
     const shownEmployees = useMemo(() => {
         const q = memberQuery.trim().toLowerCase()
@@ -139,20 +151,29 @@ export default function TeamsPage({ onLogout }) {
 
     const selectAllShown = () =>
         setForm((f) => ({ ...f, memberIds: [...new Set([...f.memberIds, ...shownEmployees.map((e) => e._id)])] }))
-    const clearAll = () => setForm((f) => ({ ...f, memberIds: [] }))
+    const clearAll = () => setForm((f) => ({ ...f, memberIds: f.leaderId ? [f.leaderId] : [] }))
+    const chooseLeader = (leaderId) => setForm((f) => ({ ...f, leaderId, memberIds: leaderId ? [...new Set([...f.memberIds, leaderId])] : f.memberIds }))
 
     /* CREATE / UPDATE */
     const save = async (ev) => {
         ev.preventDefault()
         const name = form.name.trim()
         if (name.length < 2) return setFormError("Give the team a name (at least 2 characters)")
+        if (!form.leaderId) return setFormError("Choose a team leader")
+        if (!form.memberIds.length) return setFormError("Select at least one team member")
         setSaving(true)
         setFormError("")
         try {
             const res = await fetch(form.id ? `${API_URL}/teams/${form.id}` : `${API_URL}/teams`, {
                 method: form.id ? "PUT" : "POST",
                 headers: authHeaders({ "Content-Type": "application/json" }),
-                body: JSON.stringify({ name, description: form.description.trim(), memberIds: form.memberIds }),
+                body: JSON.stringify({
+                    name,
+                    description: form.description.trim(),
+                    memberIds: form.memberIds,
+                    leaderId: form.leaderId,
+                    memberRoles: form.memberIds.filter((id) => id !== form.leaderId).map((employee) => ({ employee, role: (form.roles[employee] || "Team Member").trim() })),
+                }),
             })
             if (res.status === 401) return handleLogout()
             const body = await res.json().catch(() => ({}))
@@ -238,7 +259,7 @@ export default function TeamsPage({ onLogout }) {
                     <button onClick={() => setNavOpen(true)} aria-label="Open menu" className="rounded-xl border border-white/70 bg-white/60 p-2.5 md:hidden"><Menu size={18} /></button>
                     <div>
                         <h1 className="text-3xl font-semibold">Teams</h1>
-                        <p className="text-sm text-[#6B4A6C]">Group employees, then assign a task to the whole team</p>
+                        <p className="text-sm text-[#6B4A6C]">Set a team lead, define member roles, and assign tasks to the team</p>
                     </div>
                     <div className="ml-auto flex items-center gap-2">
                         <Button onClick={loadAll} variant="outline" aria-label="Refresh" className="h-12 rounded-full border-[#D8C2D6] bg-white px-4 text-[#1F1220] hover:bg-[#F1E4EF] hover:text-[#1F1220]">
@@ -273,7 +294,7 @@ export default function TeamsPage({ onLogout }) {
                     <div className="rounded-3xl border border-white/70 bg-[#F3EAF1]/90 py-14 text-center shadow-xl shadow-[#6B4A6C]/10">
                         <Inbox size={36} className="mx-auto text-[#C89BC0]" />
                         <p className="mt-2 font-semibold">{teams.length === 0 ? "No teams yet" : "No teams match your search"}</p>
-                        <p className="text-xs text-[#7D557A]">{teams.length === 0 ? "Create a team, tick its members, then assign tasks to the whole team." : "Try a different word."}</p>
+                        <p className="text-xs text-[#7D557A]">{teams.length === 0 ? "Create a team, assign a lead and member roles, then assign tasks to the team." : "Try a different word."}</p>
                         {teams.length === 0 && (
                             <Button onClick={openCreate} className="mt-4 h-10 rounded-full bg-[#2B1A2D] px-5 text-[#F7F1F6] hover:bg-[#6B4A6C]"><Plus size={16} /> Create team</Button>
                         )}
@@ -293,6 +314,12 @@ export default function TeamsPage({ onLogout }) {
                                     </div>
                                     <button onClick={() => openEdit(t)} title="Edit team" aria-label={`Edit ${t.name}`} className="rounded-xl p-2 text-[#6B4A6C] hover:bg-[#E3D1E1]"><Pencil size={17} /></button>
                                     <button onClick={() => setDeleting(t)} title="Delete team" aria-label={`Delete ${t.name}`} className="rounded-xl p-2 text-[#B83A7A] hover:bg-[#B83A7A]/10"><Trash2 size={17} /></button>
+                                </div>
+
+                                <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+                                    <span className="rounded-full bg-[#2B1A2D] px-3 py-1 font-semibold text-[#EFE4EC]">Lead: {t.leader?.name || "Not assigned"}</span>
+                                    {(t.memberRoles || []).slice(0, 3).map((entry) => <span key={entry.employee?._id || entry.employee} className="rounded-full bg-white px-3 py-1 text-[#6B4A6C]">{entry.employee?.name || "Member"} · {entry.role}</span>)}
+                                    {(t.memberRoles || []).length > 3 && <span className="text-[#7D557A]">+{t.memberRoles.length - 3} roles</span>}
                                 </div>
 
                                 <div className="mt-4 flex items-center">
@@ -337,6 +364,15 @@ export default function TeamsPage({ onLogout }) {
                             </div>
 
                             <div className="grid gap-2">
+                                <label htmlFor="team-leader" className="text-sm font-medium">Team leader <span className="text-[#B83A7A]">*</span></label>
+                                <select id="team-leader" value={form.leaderId} onChange={(e) => chooseLeader(e.target.value)} className={inputCls}>
+                                    <option value="">Choose from selected members…</option>
+                                    {employees.filter((e) => form.memberIds.includes(e._id)).map((e) => <option key={e._id} value={e._id}>{e.name} · {e.email}</option>)}
+                                </select>
+                                <p className="text-xs text-[#7D557A]">The leader is automatically included as a team member and receives a team leader notification.</p>
+                            </div>
+
+                            <div className="grid gap-2">
                                 <div className="flex items-center">
                                     <span className="text-sm font-medium">Members <span className="font-normal text-[#7D557A]">({form.memberIds.length} selected)</span></span>
                                     <button type="button" onClick={selectAllShown} className="ml-auto text-xs font-semibold text-[#6B4A6C] underline">Select all</button>
@@ -351,14 +387,19 @@ export default function TeamsPage({ onLogout }) {
                                     {shownEmployees.map((e) => {
                                         const on = form.memberIds.includes(e._id)
                                         return (
-                                            <label key={e._id} className={`flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2 transition ${on ? "bg-[#E3D1E1]" : "hover:bg-[#F3EAF1]"}`}>
-                                                <input type="checkbox" checked={on} onChange={() => toggleMember(e._id)} className="h-4 w-4 accent-[#6B4A6C]" />
-                                                <Initial name={e.name} className="h-7 w-7 text-[11px]" />
-                                                <span className="min-w-0 flex-1">
-                                                    <span className="block truncate text-sm font-medium">{e.name}</span>
-                                                    <span className="block truncate text-xs text-[#7D557A]">{e.email}</span>
-                                                </span>
-                                            </label>
+                                            <div key={e._id} className={`flex flex-wrap items-center gap-3 rounded-xl px-3 py-2 transition ${on ? "bg-[#E3D1E1]" : "hover:bg-[#F3EAF1]"}`}>
+                                                <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
+                                                    <input type="checkbox" checked={on} onChange={() => toggleMember(e._id)} className="h-4 w-4 accent-[#6B4A6C]" />
+                                                    <Initial name={e.name} className="h-7 w-7 text-[11px]" />
+                                                    <span className="min-w-0 flex-1">
+                                                        <span className="block truncate text-sm font-medium">{e.name}</span>
+                                                        <span className="block truncate text-xs text-[#7D557A]">{e.email}</span>
+                                                    </span>
+                                                </label>
+                                                {on && (form.leaderId === e._id
+                                                    ? <span className="rounded-full bg-[#2B1A2D] px-3 py-1 text-xs font-semibold text-[#EFE4EC]">Team Leader</span>
+                                                    : <input aria-label={`Role for ${e.name}`} value={form.roles[e._id] || ""} onChange={(ev) => setForm((f) => ({ ...f, roles: { ...f.roles, [e._id]: ev.target.value } }))} maxLength={60} placeholder="e.g. Frontend Developer" className="h-9 w-full rounded-lg border border-[#D8C2D6] bg-white px-3 text-xs outline-none focus:ring-2 focus:ring-[#C89BC0]/50 sm:w-52" />)}
+                                            </div>
                                         )
                                     })}
                                 </div>
@@ -373,7 +414,7 @@ export default function TeamsPage({ onLogout }) {
                             </Button>
                             <Button type="button" variant="outline" onClick={() => setForm(null)} disabled={saving} className="h-11 rounded-xl border-[#D8C2D6] bg-white px-5 text-[#1F1220] hover:bg-[#F1E4EF] hover:text-[#1F1220]">Cancel</Button>
                         </div>
-                        <p className="mt-3 text-xs text-[#7D557A]">People you add or remove are notified.</p>
+                        <p className="mt-3 text-xs text-[#7D557A]">Members receive a notification with their assigned role. Team chat is available in their employee workspace.</p>
                     </form>
                 </Modal>
             )}
