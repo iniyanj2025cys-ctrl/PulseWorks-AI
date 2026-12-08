@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
-import { Eye, EyeOff, ArrowRight } from "lucide-react"
+import { Eye, EyeOff, ArrowRight, Check, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
     Card,
@@ -13,6 +13,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { API_URL, getToken, getUser, homeFor, isTokenExpired, saveSession } from "@/lib/auth"
+import { passwordChecks, passwordStrength, registerSchema } from "@/lib/validation"
 
 /*
   PALETTE (same as the login page)
@@ -31,10 +32,8 @@ const inputClass =
 
 const errCls = "text-xs font-medium text-[#B83A7A]"
 
-const EMAIL_RE = /^\S+@\S+\.\S+$/
-const PASSWORD_RE = /^(?=.*[A-Za-z])(?=.*\d).{8,}$/ // same rule as the server
 
-function PasswordField({ id, label, placeholder, value, onChange, error, autoComplete = "new-password" }) {
+function PasswordField({ id, label, placeholder, value, onChange, error, children, autoComplete = "new-password" }) {
     const [show, setShow] = useState(false)
     return (
         <div className="grid gap-2">
@@ -59,6 +58,35 @@ function PasswordField({ id, label, placeholder, value, onChange, error, autoCom
                 </button>
             </div>
             {error && <p className={errCls}>{error}</p>}
+            {children}
+        </div>
+    )
+}
+
+const STRENGTH_COLOR = { 1: "bg-[#B83A7A]", 2: "bg-[#E58AB4]", 3: "bg-[#8A5F88]", 4: "bg-[#2B1A2D]" }
+
+// live strength bar + the list of password rules (green tick = done)
+function PasswordChecklist({ password, who }) {
+    const checks = passwordChecks(password, who)
+    const { score, label } = passwordStrength(password, who)
+    return (
+        <div data-testid="pw-checklist" className="rounded-xl border border-[#D8C2D6] bg-white/60 p-3">
+            <div className="flex items-center gap-3">
+                <div className="flex flex-1 gap-1">
+                    {[1, 2, 3, 4].map((n) => (
+                        <span key={n} className={`h-1.5 flex-1 rounded-full ${n <= score ? STRENGTH_COLOR[score] : "bg-[#E3D1E1]"}`} />
+                    ))}
+                </div>
+                <span data-testid="pw-strength" className="text-xs font-semibold text-[#2B1A2D]">{label}</span>
+            </div>
+            <ul className="mt-2 grid gap-1 sm:grid-cols-2">
+                {checks.map((c) => (
+                    <li key={c.id} data-ok={c.ok} className={`flex items-start gap-1.5 text-xs ${c.ok ? "text-[#2B1A2D]" : "text-[#7D557A]"}`}>
+                        {c.ok ? <Check size={13} className="mt-0.5 shrink-0 text-[#6B4A6C]" /> : <X size={13} className="mt-0.5 shrink-0 text-[#B83A7A]" />}
+                        {c.label[0].toUpperCase() + c.label.slice(1)}
+                    </li>
+                ))}
+            </ul>
         </div>
     )
 }
@@ -81,12 +109,16 @@ export default function RegisterDemo({ onLogin }) {
         if (getToken() && u && !isTokenExpired()) navigate(homeFor(u.role), { replace: true })
     }, [navigate])
 
+    // Zod checks every field; the strong-password rules live in @/lib/validation (same as the server)
     const validate = () => {
         const e = {}
-        if (fullName.trim().length < 2) e.fullName = "Enter your full name"
-        if (!EMAIL_RE.test(email.trim())) e.email = "Enter a valid email address"
-        if (!PASSWORD_RE.test(password)) e.password = "Use 8+ characters with at least one letter and one number"
-        if (confirmPassword !== password) e.confirmPassword = "Passwords do not match"
+        const result = registerSchema.safeParse({ fullName, email, password, confirmPassword })
+        if (!result.success) {
+            result.error.issues.forEach((issue) => {
+                const key = String(issue.path[0])
+                if (!e[key]) e[key] = issue.message
+            })
+        }
         if (!terms) e.terms = "You must accept the terms to continue"
         return e
     }
@@ -107,6 +139,7 @@ export default function RegisterDemo({ onLogin }) {
                     name: fullName.trim(),
                     email: email.trim().toLowerCase(),
                     password,
+                    confirmPassword,
                 }),
             })
             const body = await res.json().catch(() => ({}))
@@ -261,7 +294,9 @@ export default function RegisterDemo({ onLogin }) {
                                     value={password}
                                     onChange={(e) => setPassword(e.target.value)}
                                     error={errors.password}
-                                />
+                                >
+                                    {password.length > 0 && <PasswordChecklist password={password} who={{ name: fullName, email }} />}
+                                </PasswordField>
 
                                 {/* CONFIRM PASSWORD */}
                                 <PasswordField
