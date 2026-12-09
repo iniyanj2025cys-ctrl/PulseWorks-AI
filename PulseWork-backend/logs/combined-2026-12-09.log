@@ -67,3 +67,8 @@
 {"durationMs":1446.5,"ip":"::1","level":"warn","message":"GET /api/teams 304 1446.5ms (slow)","method":"GET","path":"/api/teams","requestId":"e3232929-0c30-476a-8859-0db4a585649b","role":"admin","service":"pulseworks-api","slow":true,"status":304,"timestamp":"2026-12-09T04:11:39.558Z","userAgent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.","userId":"6b140e875c18913c707a8b93"}
 {"durationMs":1235.3,"ip":"::1","level":"warn","message":"GET /api/teams 304 1235.3ms (slow)","method":"GET","path":"/api/teams","requestId":"48699d18-13ce-4f60-ae88-32153ee26d73","role":"admin","service":"pulseworks-api","slow":true,"status":304,"timestamp":"2026-12-09T04:12:40.357Z","userAgent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.","userId":"6b140e875c18913c707a8b93"}
 {"database":"test","durationMs":7301,"host":"ac-7g8grnm-shard-00-00.e5ikjcu.mongodb.net","level":"info","message":"MongoDB connected","service":"pulseworks-api","timestamp":"2026-12-09T04:52:52.202Z"}
+{"level":"info","message":"MongoDB reconnected","service":"pulseworks-api","timestamp":"2026-12-09T05:19:22.478Z"}
+{"level":"info","message":"MongoDB reconnected","service":"pulseworks-api","timestamp":"2026-12-09T05:19:22.609Z"}
+{"level":"warn","message":"MongoDB disconnected","service":"pulseworks-api","timestamp":"2026-12-09T05:43:37.615Z"}
+{"level":"info","message":"MongoDB reconnected","service":"pulseworks-api","timestamp":"2026-12-09T05:43:37.628Z"}
+{"level":"warn","message":"MongoDB disconnected","service":"pulseworks-api","timestamp":"2026-12-09T05:44:00.310Z"}
