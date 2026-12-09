@@ -1,0 +1,8 @@
+
+PulseWork-backend/node_modules/
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+**/uploads/.env

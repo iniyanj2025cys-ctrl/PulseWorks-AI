@@ -1,0 +1,20 @@
+{
+    "keep": {
+        "days": true,
+        "amount": 14
+    },
+    "auditLog": "C:\\Users\\Iniya\\Downloads\\mern-react\\PulseworksAI\\PulseWork-backend\\logs\\.0c330009a8d0e8ed17962396dcf29961ff927ab8-audit.json",
+    "files": [
+        {
+            "date": 1796703216612,
+            "name": "C:\\Users\\Iniya\\Downloads\\mern-react\\PulseworksAI\\PulseWork-backend\\logs\\error-2026-12-08.log",
+            "hash": "a21082ea16f11a664751ef1fea5522b07ee0fbe87f5b973247178e11686bb1f7"
+        },
+        {
+            "date": 1796786970023,
+            "name": "C:\\Users\\Iniya\\Downloads\\mern-react\\PulseworksAI\\PulseWork-backend\\logs\\error-2026-12-09.log",
+            "hash": "051051e6c94efe0972ffe2c97b040f31382f9f42fe0effae3b13568d0f1f865b"
+        }
+    ],
+    "hashType": "sha256"
+}

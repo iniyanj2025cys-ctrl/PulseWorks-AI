@@ -1,0 +1,1 @@
+{"level":"error","message":"MONGO_URI is missing. Add it to uploads/.env (move the connection string you used before into it).","service":"pulseworks-api","timestamp":"2026-12-08T04:13:36.827Z"}

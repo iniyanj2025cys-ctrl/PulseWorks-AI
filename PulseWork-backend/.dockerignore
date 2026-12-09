@@ -1,0 +1,10 @@
+node_modules
+npm - debug.log *
+.git
+        .gitignore
+uploads /.env
+uploads/*
+coverage
+tests
+__tests__
+*.log
