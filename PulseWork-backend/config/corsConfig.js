@@ -1,6 +1,6 @@
 const cors = require("cors");
 
-const allowed = (process.env.CLIENT_URL || "http://localhost:5173,http://localhost:5174")
+const allowed = (process.env.CLIENT_URL)
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
