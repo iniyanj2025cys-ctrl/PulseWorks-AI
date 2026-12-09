@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import {
     LayoutDashboard, ListChecks, ClipboardPlus, Users, LogOut, Menu, ChevronLeft,
-    Plus, Pencil, Trash2, X, AlertCircle, CheckCircle2, Inbox, Search, RefreshCw
+    Plus, Pencil, Trash2, X, AlertCircle, CheckCircle2, Inbox, Search, RefreshCw, CalendarDays
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { API_URL, authHeaders, clearSession } from "@/lib/auth"
@@ -28,6 +28,7 @@ const PATHS = {
     tasks: "/task-management",
     create: "/taskform",
     teams: "/teams",
+    meetings: "/meetings",
     employees: "/employee",
     login: "/login",
 }
@@ -37,6 +38,7 @@ const nav = [
     ["tasks", "Task management", ListChecks],
     ["create", "Create task", ClipboardPlus],
     ["teams", "Teams", Users],
+    ["meetings", "Meetings", CalendarDays],
 ]
 
 const blank = { id: null, name: "", description: "", memberIds: [], leaderId: "", roles: {} }

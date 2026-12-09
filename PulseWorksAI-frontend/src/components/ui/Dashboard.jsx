@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom"
 import {
     LayoutDashboard, ListChecks, ClipboardPlus, Users, LogOut, Menu, ChevronLeft, ChevronRight,
     Bell, Flag, AlertCircle, CalendarClock, Hourglass, ArrowUpRight, Search, FileText,
-    ExternalLink, RefreshCw, Inbox
+    ExternalLink, RefreshCw, Inbox, Video
 } from "lucide-react"
 import { API_URL, authHeaders, clearSession, getUser } from "@/lib/auth"
 import ChatWidget from "@/components/ui/ChatWidget"
@@ -24,10 +24,10 @@ import ChatWidget from "@/components/ui/ChatWidget"
   Optional props still override the defaults:  onLogout()
 */
 
-const STATUSES = ["Pending", "In Progress", "Completed"]
-const STATUS_COLOR = { "Pending": "#C89BC0", "In Progress": "#8A5F88", "Completed": "#2B1A2D" }
-const TL_LABEL = { "Pending": "Pending", "In Progress": "Working", "Completed": "Complete" }
-const TL_COLOR = { "Pending": "#EFE4EC", "In Progress": "#E58AB4", "Completed": "#C89BC0" }
+const STATUSES = ["Pending", "Accepted", "In Progress", "Completed"]
+const STATUS_COLOR = { "Pending": "#C89BC0", "Accepted": "#3B82A0", "In Progress": "#8A5F88", "Completed": "#2B1A2D" }
+const TL_LABEL = { "Pending": "Pending", "Accepted": "Accepted", "In Progress": "Working", "Completed": "Complete" }
+const TL_COLOR = { "Pending": "#EFE4EC", "Accepted": "#B7D9E4", "In Progress": "#E58AB4", "Completed": "#C89BC0" }
 const REFRESH_MS = 30000
 
 const PATHS = {
@@ -35,6 +35,7 @@ const PATHS = {
     tasks: "/task-management",
     create: "/taskform",
     teams: "/teams",
+    meetings: "/meetings",
     login: "/login",
 }
 
@@ -43,6 +44,7 @@ const nav = [
     ["tasks", "Task management", ListChecks],
     ["create", "Create task", ClipboardPlus],
     ["teams", "Teams", Users],
+    ["meetings", "Meetings", Video],
 ]
 
 /* ---------- helpers ---------- */

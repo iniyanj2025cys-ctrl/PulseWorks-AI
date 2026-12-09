@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom"
 import {
     LayoutDashboard, ListChecks, LogOut, Menu, ChevronLeft, Search, Bell,
     Flag, Clock, Loader, CheckCircle2, FileText, UploadCloud, PartyPopper, AlertCircle,
-    ExternalLink, RefreshCw, Users, Check, MessageCircle
+    ExternalLink, RefreshCw, Users, Check, MessageCircle, FolderKanban, CalendarDays
 } from "lucide-react"
 import { io } from "socket.io-client"
 import { Button } from "@/components/ui/button"
@@ -23,7 +23,7 @@ import ChatWidget from "@/components/ui/ChatWidget"
   Optional props still override the defaults:  onNavigate(id)  onLogout()
 */
 
-const STATUSES = ["Pending", "In Progress", "Completed"]
+const STATUSES = ["Pending", "Accepted", "In Progress", "Completed"]
 const PRIORITY_RANK = { High: 0, Medium: 1, Low: 2 }
 const REFRESH_MS = 30000
 
@@ -31,6 +31,8 @@ const PATHS = {
     dashboard: "/employee-dashboard",
     tasks: "/employee-tasks",
     teams: "/employee-teams",
+    projects: "/employee-projects",
+    meetings: "/meetings",
     login: "/login",
 }
 
@@ -41,6 +43,7 @@ const PRIORITY_STYLE = {
 }
 const STATUS_DOT = {
     "Pending": "bg-[#C89BC0]",
+    "Accepted": "bg-[#3B82A0]",
     "In Progress": "bg-[#8A5F88]",
     "Completed": "bg-[#2B1A2D]",
 }
@@ -49,6 +52,8 @@ const nav = [
     ["dashboard", "Dashboard", LayoutDashboard],
     ["tasks", "My tasks", ListChecks],
     ["teams", "Team space", Users],
+    ["meetings", "Meetings", CalendarDays],
+    ["projects", "Project ideas", FolderKanban],
 ]
 
 /* ---------- helpers ---------- */
@@ -111,6 +116,7 @@ function Donut({ counts, total }) {
     const segs = [
         { n: counts.Completed, color: "#2B1A2D" },
         { n: counts["In Progress"], color: "#8A5F88" },
+        { n: counts.Accepted, color: "#3B82A0" },
         { n: counts.Pending, color: "#C89BC0" },
     ]
     let offset = 0
@@ -288,6 +294,7 @@ export default function EmployeeDashboard({ onNavigate, onLogout }) {
 
     const counts = {
         Pending: tasks.filter((t) => t.status === "Pending").length,
+        Accepted: tasks.filter((t) => t.status === "Accepted").length,
         "In Progress": tasks.filter((t) => t.status === "In Progress").length,
         Completed: tasks.filter((t) => t.status === "Completed").length,
     }
@@ -301,7 +308,7 @@ export default function EmployeeDashboard({ onNavigate, onLogout }) {
     // final reports: how many are in, and which tasks still need one (finished tasks first)
     const submitted = tasks.filter((t) => t.report?.url).length
     const needReport = useMemo(() => {
-        const rank = { "Completed": 0, "In Progress": 1, "Pending": 2 }
+        const rank = { "Completed": 0, "In Progress": 1, "Accepted": 2, "Pending": 3 }
         return withDays.filter((t) => !t.report?.url).sort((a, b) => rank[a.status] - rank[b.status] || a.days - b.days)
     }, [withDays])
 
@@ -498,13 +505,13 @@ export default function EmployeeDashboard({ onNavigate, onLogout }) {
                                                     <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${PRIORITY_STYLE[t.priority]} bg-white/90`}>{t.priority}</span>
                                                     <span className={`ml-auto text-xs ${t.days < 0 ? "font-semibold text-[#F2A6CB]" : "text-[#EFE4EC]/60"}`}>{dueLabel(t.days)}</span>
                                                 </div>
-                                                <div className="mt-3 flex gap-2">
+                                                {t.canUpdateStatus !== false ? <div className="mt-3 flex gap-2">
                                                     {t.status === "Pending" && (
                                                         <Button onClick={() => changeStatus(t._id, "In Progress")} className="h-9 rounded-lg bg-[#C89BC0] px-4 text-xs font-semibold text-[#1A0F1B] hover:bg-[#D8B3D2]">Start</Button>
                                                     )}
                                                     <Button onClick={() => changeStatus(t._id, "Completed")} variant="outline" className="h-9 rounded-lg border-white/30 bg-transparent px-4 text-xs font-semibold text-[#EFE4EC] hover:bg-white/10 hover:text-[#EFE4EC]">Mark done</Button>
                                                     {t.status === "In Progress" && <span className="ml-auto self-center text-xs text-[#C89BC0]">● In progress</span>}
-                                                </div>
+                                                </div> : <p className="mt-3 text-xs text-[#C89BC0]">Assigned to {t.assignedEmployee}; only the team leader can submit the final report.</p>}
                                             </li>
                                         ))}
                                     </ul>
@@ -568,13 +575,15 @@ export default function EmployeeDashboard({ onNavigate, onLogout }) {
                                             <a href={t.report.url} target="_blank" rel="noreferrer" title={t.report.originalName} className="flex items-center gap-1 rounded-full bg-[#2B1A2D] px-3 py-1 text-[11px] font-medium text-[#EFE4EC] hover:bg-[#6B4A6C]">
                                                 <FileText size={12} className="text-[#C89BC0]" /> Report
                                             </a>
-                                        ) : t.status === "Completed" ? (
+                                        ) : t.status === "Completed" && t.canSubmitReport !== false ? (
                                             <Link to={PATHS.tasks} className="flex items-center gap-1 rounded-full border border-[#B83A7A]/40 px-3 py-1 text-[11px] font-medium text-[#B83A7A] hover:bg-[#B83A7A]/10">
                                                 <UploadCloud size={12} /> Upload report
                                             </Link>
+                                        ) : t.status === "Completed" && t.team ? (
+                                            <span className="text-[11px] text-[#7D557A]">Team lead submits report</span>
                                         ) : null}
                                         <span className={`rounded-full px-3 py-1 text-[11px] font-semibold ${PRIORITY_STYLE[t.priority]}`}>{t.priority}</span>
-                                        <StatusSelect value={t.status} onChange={(s) => changeStatus(t._id, s)} />
+                                        {t.canUpdateStatus !== false ? <StatusSelect value={t.status} onChange={(s) => changeStatus(t._id, s)} /> : <span className="rounded-full bg-white px-3 py-1 text-xs font-medium text-[#6B4A6C]">{t.status}</span>}
                                     </li>
                                 ))}
                             </ul>

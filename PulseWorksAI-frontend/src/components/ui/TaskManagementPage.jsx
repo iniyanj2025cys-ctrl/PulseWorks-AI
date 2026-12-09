@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom"
 import {
     LayoutDashboard, ListChecks, ClipboardPlus, Users, LogOut, Menu, ChevronLeft,
     Search, Plus, Eye, Pencil, Trash2, X, AlertCircle, CheckCircle2, Inbox,
-    FileText, ExternalLink, RefreshCw
+    FileText, ExternalLink, RefreshCw, Sparkles, CalendarClock
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import ChatWidget from "@/components/ui/ChatWidget"
@@ -29,7 +29,7 @@ import ChatWidget from "@/components/ui/ChatWidget"
 */
 
 const API_URL = "http://localhost:3000/api"
-const STATUSES = ["Pending", "In Progress", "Completed"]
+const STATUSES = ["Pending", "Accepted", "In Progress", "Completed"]
 const PRIORITIES = ["Low", "Medium", "High"]
 const REFRESH_MS = 30000
 
@@ -38,6 +38,7 @@ const PATHS = {
     dashboard: "/dashboard",
     tasks: "/task-management",
     create: "/taskform",
+    meetings: "/meetings",
     teams: "/teams",
     employeeDashboard: "/employee-dashboard",
     employee: "/employee",
@@ -51,6 +52,7 @@ const PRIORITY_STYLE = {
 }
 const STATUS_DOT = {
     "Pending": "bg-[#C89BC0]",
+    "Accepted": "bg-[#3B82A0]",
     "In Progress": "bg-[#8A5F88]",
     "Completed": "bg-[#2B1A2D]",
 }
@@ -60,6 +62,7 @@ const nav = [
     ["tasks", "Task management", ListChecks],
     ["create", "Create task", ClipboardPlus],
     ["teams", "Teams", Users],
+    ["meetings", "Meetings", CalendarClock],
 ]
 
 /* ---------- helpers ---------- */
@@ -77,6 +80,17 @@ const prettyStamp = (iso) =>
 const dueLabel = (n) =>
     n < 0 ? `${-n}d overdue` : n === 0 ? "Due today" : n === 1 ? "Due tomorrow" : `Due in ${n}d`
 const fileSize = (b) => (!b ? "" : b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`)
+const readableSummaryError = (value) => {
+    let message = typeof value === "string" ? value : value?.message || value?.error?.message || JSON.stringify(value || "")
+    try {
+        const parsed = JSON.parse(message)
+        message = parsed?.error?.message || parsed?.message || parsed?.error?.details?.[0]?.message || message
+    } catch { /* already a plain message */ }
+    if (/API key not valid|API_KEY_INVALID|UNAUTHENTICATED/i.test(message)) {
+        return "Google rejected the configured Gemini API key. Set a valid GEMINI_API_KEY in backend/uploads/.env, then restart the backend."
+    }
+    return message || "Could not summarize this report"
+}
 
 const getToken = () => {
     try {
@@ -157,6 +171,8 @@ export default function TaskManagementPage({ onNavigate, onEdit, onLogout }) {
 
     const [viewing, setViewing] = useState(null)       // task shown in the View modal
     const [viewLoading, setViewLoading] = useState(false)
+    const [summarizingId, setSummarizingId] = useState(null)
+    const [summaryError, setSummaryError] = useState("")
     const [deleting, setDeleting] = useState(null)     // task waiting for delete confirmation
     const [deleteBusy, setDeleteBusy] = useState(false)
 
@@ -213,6 +229,32 @@ export default function TaskManagementPage({ onNavigate, onEdit, onLogout }) {
         }
     }
 
+    const summarizeReport = async (task, refresh = false) => {
+        setViewing(task)
+        setSummaryError("")
+        setSummarizingId(task._id)
+        try {
+            const res = await fetch(`${API_URL}/tasks/${task._id}/report/summary`, {
+                method: "POST",
+                headers: authHeaders({ "Content-Type": "application/json" }),
+                body: JSON.stringify({ refresh }),
+            })
+            const body = await res.json().catch(() => ({}))
+            // Keep the task view open if this endpoint rejects the request. Show
+            // the actual API response instead of clearing the user's whole session.
+            if (res.status === 401) throw new Error(body.error || "Your session is no longer valid. Sign in again, then retry.")
+            if (res.status === 403) throw new Error(body.error || "Only an admin can summarize reports.")
+            if (!res.ok) throw new Error(readableSummaryError(body.error))
+            const update = (current) => current._id === task._id ? { ...current, report: { ...current.report, summary: body.summary, summarizedAt: body.summarizedAt } } : current
+            setTasks((list) => list.map(update))
+            setViewing((current) => update(current || task))
+        } catch (e) {
+            setSummaryError(e instanceof TypeError ? "Cannot reach the server." : e.message || "Could not summarize this report")
+        } finally {
+            setSummarizingId(null)
+        }
+    }
+
     /* DELETE */
     const confirmDelete = async () => {
         if (!deleting) return
@@ -249,6 +291,7 @@ export default function TaskManagementPage({ onNavigate, onEdit, onLogout }) {
     const counts = useMemo(() => ({
         Total: tasks.length,
         Pending: tasks.filter((t) => t.status === "Pending").length,
+        Accepted: tasks.filter((t) => t.status === "Accepted").length,
         "In Progress": tasks.filter((t) => t.status === "In Progress").length,
         Completed: tasks.filter((t) => t.status === "Completed").length,
         "Reports in": tasks.filter((t) => t.report?.url).length,
@@ -463,17 +506,22 @@ export default function TaskManagementPage({ onNavigate, onEdit, onLogout }) {
                                             <td className="px-4 py-3"><StatusPill status={t.status} /></td>
                                             <td className="px-4 py-3">
                                                 {t.report?.url ? (
-                                                    <a
-                                                        href={t.report.url}
-                                                        target="_blank"
-                                                        rel="noreferrer"
-                                                        title={t.report.originalName}
-                                                        className="inline-flex max-w-[170px] items-center gap-1.5 rounded-full bg-[#2B1A2D] px-3 py-1 text-xs font-medium text-[#EFE4EC] transition hover:bg-[#6B4A6C]"
-                                                    >
-                                                        <FileText size={13} className="shrink-0 text-[#C89BC0]" />
-                                                        <span className="truncate">Submitted</span>
-                                                        <ExternalLink size={12} className="shrink-0 opacity-70" />
-                                                    </a>
+                                                    <div className="flex flex-col items-start gap-1.5">
+                                                        <a
+                                                            href={t.report.url}
+                                                            target="_blank"
+                                                            rel="noreferrer"
+                                                            title={t.report.originalName}
+                                                            className="inline-flex max-w-[170px] items-center gap-1.5 rounded-full bg-[#2B1A2D] px-3 py-1 text-xs font-medium text-[#EFE4EC] transition hover:bg-[#6B4A6C]"
+                                                        >
+                                                            <FileText size={13} className="shrink-0 text-[#C89BC0]" />
+                                                            <span className="truncate">Submitted</span>
+                                                            <ExternalLink size={12} className="shrink-0 opacity-70" />
+                                                        </a>
+                                                        <button type="button" disabled={summarizingId === t._id} onClick={() => t.report.summary ? openView(t) : summarizeReport(t)} className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#6B4A6C] hover:underline disabled:opacity-60" title={t.report.summary ? "View AI report summary" : "Summarize final report with AI"}>
+                                                            <Sparkles size={12} />{t.report.summary ? "View summary" : summarizingId === t._id ? "Summarizing…" : "Summarize"}
+                                                        </button>
+                                                    </div>
                                                 ) : (
                                                     <span className="text-xs text-[#7D557A]">Not submitted</span>
                                                 )}
@@ -543,6 +591,12 @@ export default function TaskManagementPage({ onNavigate, onEdit, onLogout }) {
                                         <p className="mt-1 whitespace-pre-wrap text-sm">{viewing.report.note}</p>
                                     </div>
                                 )}
+                                <div className="mt-4 rounded-xl bg-[#F3EAF1] p-3">
+                                    <div className="flex items-center gap-2"><Sparkles size={15} className="text-[#6B4A6C]" /><p className="text-xs font-semibold tracking-wider text-[#6B4A6C]">AI REPORT SUMMARY</p><Button onClick={() => summarizeReport(viewing, Boolean(viewing.report.summary))} disabled={summarizingId === viewing._id} variant="outline" className="ml-auto h-8 rounded-lg border-[#D8C2D6] bg-white px-3 text-xs text-[#1F1220]">{summarizingId === viewing._id ? "Summarizing…" : viewing.report.summary ? "Regenerate" : "Summarize"}</Button></div>
+                                    {summaryError && <p className="mt-2 text-xs text-[#B83A7A]">{summaryError}</p>}
+                                    {viewing.report.summary ? <p className="mt-3 whitespace-pre-wrap text-sm leading-6">{viewing.report.summary}</p> : <p className="mt-2 text-xs text-[#7D557A]">Generate a summary of the submitted report for a quick review.</p>}
+                                    {viewing.report.summarizedAt && <p className="mt-2 text-[10px] text-[#7D557A]">Last summarized {prettyStamp(viewing.report.summarizedAt)}</p>}
+                                </div>
                             </>
                         ) : (
                             <p className="mt-2 text-sm text-[#7D557A]">The employee hasn't submitted a final report yet.</p>

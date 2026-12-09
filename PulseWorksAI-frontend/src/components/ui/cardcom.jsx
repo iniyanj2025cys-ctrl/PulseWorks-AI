@@ -84,7 +84,12 @@ export default function CardDemo({ onSignup, onLoginSuccess }) {
                 body: JSON.stringify({ email: email.trim().toLowerCase(), password, role }),
             })
             const body = await res.json().catch(() => ({}))
-            if (!res.ok) throw new Error(body.error || "Login failed")
+            if (!res.ok) {
+                const errorMessage = body.attemptsRemaining != null
+                    ? `${body.error || "Invalid email or password"}. ${body.attemptsRemaining} attempt${body.attemptsRemaining === 1 ? "" : "s"} remaining before a temporary lock.`
+                    : body.error || "Login failed"
+                throw new Error(errorMessage)
+            }
 
             // "Remember me" keeps the session after the browser closes
             saveSession(body, remember)

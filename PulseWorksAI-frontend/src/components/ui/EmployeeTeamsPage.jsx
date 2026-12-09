@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { LayoutDashboard, ListChecks, Users, LogOut, Menu, ChevronLeft, Send, MessageCircle, Crown, RefreshCw, AlertCircle } from "lucide-react"
+import { LayoutDashboard, ListChecks, Users, FolderKanban, LogOut, Menu, ChevronLeft, Send, MessageCircle, Crown, RefreshCw, AlertCircle, CalendarDays } from "lucide-react"
 import { API_URL, authHeaders, clearSession, getUser } from "@/lib/auth"
 import ChatWidget from "@/components/ui/ChatWidget"
 
-const PATHS = { dashboard: "/employee-dashboard", tasks: "/employee-tasks", teams: "/employee-teams", login: "/login" }
-const nav = [["dashboard", "Dashboard", LayoutDashboard], ["tasks", "My tasks", ListChecks], ["teams", "Team space", Users]]
+const PATHS = { dashboard: "/employee-dashboard", tasks: "/employee-tasks", teams: "/employee-teams", projects: "/employee-projects", meetings: "/meetings", login: "/login" }
+const nav = [["dashboard", "Dashboard", LayoutDashboard], ["tasks", "My tasks", ListChecks], ["teams", "Team space", Users], ["meetings", "Meetings", CalendarDays], ["projects", "Project ideas", FolderKanban]]
 const inputCls = "h-11 w-full rounded-xl border border-[#D8C2D6] bg-white px-3 text-sm outline-none placeholder:text-[#7D557A]/60 focus:ring-2 focus:ring-[#C89BC0]/50"
 
 const shortTime = (value) => value ? new Date(value).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : ""
