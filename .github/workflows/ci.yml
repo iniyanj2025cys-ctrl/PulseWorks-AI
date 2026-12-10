@@ -1,4 +1,4 @@
-name: Frontend CI
+name: PulseWorksAI CI
 
 on:
   push:
@@ -90,3 +90,66 @@ jobs:
         run: snyk test --severity-threshold=high
         env:
           SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+
+  backend:
+    name: Run backend Jest tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Find backend package directory
+        id: backend
+        shell: bash
+        run: |
+          backend_dir=$(node <<'NODE'
+          const fs = require('fs');
+          const path = require('path');
+          const ignored = new Set(['.git', 'node_modules', 'dist', 'build']);
+
+          function findPackage(dir) {
+            const packagePath = path.join(dir, 'package.json');
+            if (fs.existsSync(packagePath)) {
+              try {
+                const pkg = JSON.parse(fs.readFileSync(packagePath, 'utf8'));
+                const name = (pkg.name || '').toLowerCase();
+                const folder = dir.toLowerCase();
+                if (pkg.scripts?.test && (name.includes('backend') || folder.includes('backend'))) {
+                  return dir || '.';
+                }
+              } catch {}
+            }
+
+            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+              if (!entry.isDirectory() || ignored.has(entry.name)) continue;
+              const found = findPackage(path.join(dir, entry.name));
+              if (found) return found;
+            }
+            return null;
+          }
+
+          process.stdout.write(findPackage('.') || '');
+          NODE
+          )
+
+          if [ -z "$backend_dir" ]; then
+            echo "::error::Could not find the backend package.json with a test script."
+            exit 1
+          fi
+
+          echo "Using backend directory: $backend_dir"
+          echo "dir=$backend_dir" >> "$GITHUB_OUTPUT"
+
+      - name: Install backend dependencies
+        working-directory: ${{ steps.backend.outputs.dir }}
+        run: npm install
+
+      - name: Run backend Jest tests
+        working-directory: ${{ steps.backend.outputs.dir }}
+        run: npm test
