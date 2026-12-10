@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { CalendarDays, Clock3, Video, Users, FolderKanban, LogOut, Menu, ChevronLeft, RefreshCw, AlertCircle, CheckCircle2, ExternalLink, Link2, Plus } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -27,8 +27,8 @@ export default function MeetingsPage() {
     const [savingLink, setSavingLink] = useState("")
     const availableTeams = isAdmin ? teams : teams.filter((team) => team.myRole === "Team Leader")
 
-    const logout = () => { clearSession(); navigate(PATHS.login, { replace: true }) }
-    const load = async () => {
+    const logout = useCallback(() => { clearSession(); navigate(PATHS.login, { replace: true }) }, [navigate])
+    const load = useCallback(async () => {
         setError("")
         try {
             const calls = [fetch(`${API_URL}/meetings`, { headers: authHeaders() }), fetch(`${API_URL}/teams${isAdmin ? "" : "/mine"}`, { headers: authHeaders() })]
@@ -54,8 +54,8 @@ export default function MeetingsPage() {
         } catch (e) {
             setError(e instanceof TypeError ? "Cannot reach the server. Is the backend running?" : e.message)
         } finally { setLoading(false) }
-    }
-    useEffect(() => { load() }, [])
+    }, [isAdmin, logout])
+    useEffect(() => { load() }, [load])
 
     const set = (key, value) => setForm((current) => ({ ...current, [key]: value }))
     const schedule = async (event) => {

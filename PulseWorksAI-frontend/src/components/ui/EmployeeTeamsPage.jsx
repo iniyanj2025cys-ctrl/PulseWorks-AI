@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { LayoutDashboard, ListChecks, Users, FolderKanban, LogOut, Menu, ChevronLeft, Send, MessageCircle, Crown, RefreshCw, AlertCircle, CalendarDays } from "lucide-react"
 import { API_URL, authHeaders, clearSession, getUser } from "@/lib/auth"
@@ -25,8 +25,8 @@ export default function EmployeeTeamsPage() {
     const bottomRef = useRef(null)
     const selectedTeam = teams.find((team) => team._id === teamId)
 
-    const logout = () => { clearSession(); navigate(PATHS.login, { replace: true }) }
-    const loadTeams = async () => {
+    const logout = useCallback(() => { clearSession(); navigate(PATHS.login, { replace: true }) }, [navigate])
+    const loadTeams = useCallback(async () => {
         try {
             const res = await fetch(`${API_URL}/teams/mine`, { headers: authHeaders() })
             if (res.status === 401) return logout()
@@ -41,9 +41,9 @@ export default function EmployeeTeamsPage() {
         } finally {
             setLoading(false)
         }
-    }
+    }, [logout])
 
-    useEffect(() => { loadTeams() }, [])
+    useEffect(() => { loadTeams() }, [loadTeams])
 
     useEffect(() => {
         if (!teamId) { setMessages([]); return undefined }
@@ -65,7 +65,7 @@ export default function EmployeeTeamsPage() {
         loadMessages(true)
         const timer = setInterval(() => loadMessages(false), 5000)
         return () => { active = false; clearInterval(timer) }
-    }, [teamId])
+    }, [teamId, logout])
 
     useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth" }) }, [messages])
 

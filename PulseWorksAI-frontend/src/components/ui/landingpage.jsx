@@ -1,9 +1,8 @@
 import { useState, useEffect, useRef } from "react";
 import {
     Menu, X, ArrowRight, ArrowLeft, Sparkles, ShieldCheck, Users, FileText,
-    MessageSquare, LayoutDashboard, BarChart3, Lock, KeyRound, Upload, Bot,
-    Activity, Bell, ClipboardList, Database, Server, Atom, Hexagon,
-    CheckCircle2, Globe, Mail, Send
+    MessageSquare, BarChart3, KeyRound, Bot, Activity, ClipboardList,
+    Database, Globe, Mail, Send
 } from "lucide-react";
 import { Link } from "react-router-dom"
 
