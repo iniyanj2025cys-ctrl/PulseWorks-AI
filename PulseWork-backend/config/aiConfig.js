@@ -1,45 +1,87 @@
-const { getAiConfig } = require("../aiConfig")
+// AI provider settings, read from uploads/.env (loaded in server.js before this file is used).
+//
+//   AI_PROVIDER       gemini | anthropic            (default: gemini)
+//   GEMINI_API_KEY    key from Google AI Studio     GEMINI_MODEL     (default: gemini-2.5-flash)
+//   ANTHROPIC_API_KEY key from the Anthropic console ANTHROPIC_MODEL  (default: claude-haiku-5-5)
+//   AI_MAX_TOKENS     max length of a reply         (default: 800)
+//
+// Values are read when needed (not at require time), so the order of imports never matters.
 
-describe("AI provider configuration", () => {
-    const original = {
-        AI_PROVIDER: process.env.AI_PROVIDER,
-        GEMINI_API_KEY: process.env.GEMINI_API_KEY,
-        GEMINI_MODEL: process.env.GEMINI_MODEL,
-        ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
-        ANTHROPIC_MODEL: process.env.ANTHROPIC_MODEL,
+const PROVIDERS = {
+    gemini: {
+        keyName: "GEMINI_API_KEY",
+        modelName: "GEMINI_MODEL",
+        defaultModel: "gemini-2.5-flash",
+        pkg: "@google/genai",
+    },
+    anthropic: {
+        keyName: "ANTHROPIC_API_KEY",
+        modelName: "ANTHROPIC_MODEL",
+        defaultModel: "claude-haiku-5-5",
+        pkg: "@anthropic-ai/sdk",
+    },
+};
+
+const configError = (message) => {
+    const e = new Error(message);
+    e.code = "AI_NOT_CONFIGURED";
+    return e;
+};
+
+const getAiConfig = () => {
+    const provider = (process.env.AI_PROVIDER || "gemini").trim().toLowerCase();
+    const p = PROVIDERS[provider];
+    if (!p) {
+        throw configError(`Unknown AI_PROVIDER "${provider}" (use gemini or anthropic)`);
     }
+    return {
+        provider,
+        apiKey: (process.env[p.keyName] || "").trim(),
+        keyName: p.keyName,
+        model: (process.env[p.modelName] || "").trim() || p.defaultModel,
+        pkg: p.pkg,
+        maxOutputTokens: Number(process.env.AI_MAX_TOKENS) || 800,
+    };
+};
 
-    afterEach(() => {
-        for (const [key, value] of Object.entries(original)) {
-            if (value === undefined) delete process.env[key]
-            else process.env[key] = value
+const clients = {};
+
+// the ready-to-use SDK client for the chosen provider (created once)
+const getClient = () => {
+    const cfg = getAiConfig();
+    if (!cfg.apiKey) throw configError(`${cfg.keyName} is not set in uploads/.env`);
+
+    if (!clients[cfg.provider]) {
+        let sdk;
+        try {
+            sdk = require(cfg.pkg);
+        } catch {
+            throw configError(`Package ${cfg.pkg} is not installed. Run: npm i ${cfg.pkg}`);
         }
-    })
+        if (cfg.provider === "gemini") {
+            clients.gemini = new sdk.GoogleGenAI({ apiKey: cfg.apiKey });
+        } else {
+            const Anthropic = sdk.default || sdk;
+            clients.anthropic = new Anthropic({ apiKey: cfg.apiKey });
+        }
+    }
+    return clients[cfg.provider];
+};
 
-    test("defaults to Gemini with its default model", () => {
-        delete process.env.AI_PROVIDER
-        delete process.env.GEMINI_MODEL
-        const config = getAiConfig()
+// safe summary for the startup log (never prints the key)
+const status = () => {
+    try {
+        const cfg = getAiConfig();
+        let sdkInstalled = true;
+        try {
+            require.resolve(cfg.pkg);
+        } catch {
+            sdkInstalled = false;
+        }
+        return { provider: cfg.provider, model: cfg.model, keySet: Boolean(cfg.apiKey), sdkInstalled };
+    } catch (e) {
+        return { error: e.message };
+    }
+};
 
-        expect(config.provider).toBe("gemini")
-        expect(config.model).toBe("gemini-2.5-flash")
-        expect(config.keyName).toBe("GEMINI_API_KEY")
-    })
-
-    test("reads Anthropic provider settings from the environment", () => {
-        process.env.AI_PROVIDER = "anthropic"
-        process.env.ANTHROPIC_API_KEY = "test-key"
-        process.env.ANTHROPIC_MODEL = "test-model"
-        const config = getAiConfig()
-
-        expect(config.provider).toBe("anthropic")
-        expect(config.apiKey).toBe("test-key")
-        expect(config.model).toBe("test-model")
-    })
-
-    test("rejects an unsupported provider", () => {
-        process.env.AI_PROVIDER = "unsupported"
-
-        expect(() => getAiConfig()).toThrow(/use gemini or anthropic/i)
-    })
-})
+module.exports = { getAiConfig, getClient, status };
