@@ -1,6 +1,6 @@
 const cors = require("cors");
 
-const allowed = (process.env.CLIENT_URL || "https://pulse-works-ai-red.vercel.app/")
+const allowed = (process.env.CLIENT_URL)
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);

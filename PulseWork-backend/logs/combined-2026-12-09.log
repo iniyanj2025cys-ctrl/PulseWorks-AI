@@ -110,3 +110,4 @@
 {"level":"info","message":"MongoDB reconnected","service":"pulseworks-api","timestamp":"2026-12-09T07:44:32.836Z"}
 {"level":"warn","message":"MongoDB disconnected","service":"pulseworks-api","timestamp":"2026-12-09T08:35:56.371Z"}
 {"level":"info","message":"MongoDB reconnected","service":"pulseworks-api","timestamp":"2026-12-09T08:35:57.003Z"}
+{"level":"warn","message":"MongoDB disconnected","service":"pulseworks-api","timestamp":"2026-12-09T09:10:15.772Z"}
