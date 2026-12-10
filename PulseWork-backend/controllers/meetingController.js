@@ -89,10 +89,37 @@ const createMeeting = async (req, res) => {
             if (!mongoose.isValidObjectId(projectId)) return res.status(400).json({ error: "Select a valid project" });
             project = await Project.findById(projectId);
             if (!project) return res.status(404).json({ error: "Project not found" });
-            const projectTasks = await Task.find({ project: project._id }).select("assignedEmployeeId assignedEmployee");
+            const projectTasks = await Task.find({ project: project._id }).select("assignedEmployeeId assignedEmployee team");
             const ids = projectTasks.map((task) => task.assignedEmployeeId).filter(Boolean).map(String);
             const names = projectTasks.map((task) => task.assignedEmployee).filter(Boolean);
-            attendeePeople = await Employee.find({ $or: [...(ids.length ? [{ _id: { $in: ids } }] : []), ...(names.length ? [{ name: { $in: names.map(NAME_REGEX) } }] : [])] }).select("name email");
+            const assignedFilters = [
+                ...(ids.length ? [{ _id: { $in: ids } }] : []),
+                ...(names.length ? [{ name: { $in: names.map(NAME_REGEX) } }] : []),
+            ];
+            const assignedPeople = assignedFilters.length
+                ? await Employee.find({ $or: assignedFilters }).select("name email")
+                : [];
+
+            // Project meetings include the assigned project members and the leaders of
+            // the teams those members belong to, so team leads receive the invite too.
+            const teamIds = [...new Set(projectTasks.map((task) => String(task.team || "")).filter(Boolean))];
+            const teamFilters = [
+                ...(teamIds.length ? [{ _id: { $in: teamIds } }] : []),
+                ...(ids.length ? [{ members: { $in: ids } }, { leader: { $in: ids } }] : []),
+            ];
+            const projectTeams = teamFilters.length
+                ? await Team.find({ $or: teamFilters }).select("leader")
+                : [];
+            const leaderIds = [...new Set(projectTeams.map((item) => String(item.leader || "")).filter(Boolean))];
+            const teamLeaders = leaderIds.length
+                ? await Employee.find({ _id: { $in: leaderIds } }).select("name email")
+                : [];
+
+            const peopleById = new Map();
+            for (const person of [...assignedPeople, ...teamLeaders]) {
+                if (person?._id) peopleById.set(String(person._id), person);
+            }
+            attendeePeople = [...peopleById.values()];
             attendeeIds = [...new Set(attendeePeople.map((person) => String(person._id)))];
             if (!attendeeIds.length) return res.status(400).json({ error: "This project has no assigned members yet" });
         } else {

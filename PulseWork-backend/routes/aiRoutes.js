@@ -1,6 +1,6 @@
 const express = require("express");
 const rateLimit = require("express-rate-limit");
-const { chat, summarize } = require("../controllers/aiController");
+const { chat, summarize, performanceTracker } = require("../controllers/aiController");
 const { verifyToken, requireRole } = require("../middleware/auth");
 
 const router = express.Router();
@@ -20,5 +20,6 @@ router.use(verifyToken, aiLimiter);
 
 router.post("/chat", chat);                                // admin + employee
 router.post("/summarize", requireRole("admin"), summarize); // admin only
+router.post("/performance", requireRole("admin"), performanceTracker); // admin only
 
 module.exports = router;

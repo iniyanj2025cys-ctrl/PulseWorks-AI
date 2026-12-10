@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom"
 import {
     LayoutDashboard, ListChecks, ClipboardPlus, Users, LogOut, Menu, ChevronLeft, ChevronRight,
     Bell, Flag, AlertCircle, CalendarClock, Hourglass, ArrowUpRight, Search, FileText,
-    ExternalLink, RefreshCw, Inbox, Video
+    ExternalLink, RefreshCw, Inbox, Video, Sparkles, Trophy
 } from "lucide-react"
 import { API_URL, authHeaders, clearSession, getUser } from "@/lib/auth"
 import ChatWidget from "@/components/ui/ChatWidget"
@@ -197,6 +197,9 @@ export default function DashboardPage({ onLogout }) {
     const [navOpen, setNavOpen] = useState(false)
     const [query, setQuery] = useState("")
     const [now, setNow] = useState(0)
+    const [performance, setPerformance] = useState(null)
+    const [performanceLoading, setPerformanceLoading] = useState(false)
+    const [performanceError, setPerformanceError] = useState("")
 
     const today = fmt(new Date())
 
@@ -229,6 +232,25 @@ export default function DashboardPage({ onLogout }) {
             setError(e instanceof TypeError ? "Cannot reach the server. Is the backend running?" : e.message || "Could not load tasks")
         } finally {
             setLoading(false)
+        }
+    }
+
+    const loadPerformance = async () => {
+        setPerformanceLoading(true)
+        setPerformanceError("")
+        try {
+            const res = await fetch(`${API_URL}/ai/performance`, {
+                method: "POST",
+                headers: authHeaders(),
+            })
+            const body = await res.json().catch(() => ({}))
+            if (res.status === 401) return handleLogout()
+            if (!res.ok) throw new Error(body.error || "Could not generate employee performance insights")
+            setPerformance(body)
+        } catch (e) {
+            setPerformanceError(e instanceof TypeError ? "Cannot reach the server. Check the backend connection." : e.message)
+        } finally {
+            setPerformanceLoading(false)
         }
     }
     useEffect(() => {
@@ -429,6 +451,68 @@ export default function DashboardPage({ onLogout }) {
                                 )}
                             </div>
                         </div>
+
+                        {/* AI employee performance tracker */}
+                        <section className={`${card} bg-[#DDC4DB] lg:col-span-12`} aria-labelledby="performance-heading">
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                                <div>
+                                    <div className="flex items-center gap-2">
+                                        <Trophy size={18} className="text-[#6B4A6C]" />
+                                        <h2 id="performance-heading" className="font-semibold">Employee performance</h2>
+                                    </div>
+                                    <p className="mt-1 text-xs text-[#7D557A]">AI insights based on assigned tasks, recorded status, and reports.</p>
+                                </div>
+                                <button
+                                    onClick={loadPerformance}
+                                    disabled={performanceLoading}
+                                    className="flex h-10 items-center gap-2 rounded-full bg-[#2B1A2D] px-4 text-sm font-semibold text-[#F7F1F6] transition hover:bg-[#6B4A6C] disabled:cursor-wait disabled:opacity-60"
+                                >
+                                    <Sparkles size={15} />{performanceLoading ? "Analyzing…" : performance ? "Refresh insights" : "Generate insights"}
+                                </button>
+                            </div>
+
+                            {performanceError && <p role="alert" className="mt-4 rounded-xl border border-[#B83A7A]/25 bg-white/65 px-3 py-2 text-sm text-[#B83A7A]">{performanceError}</p>}
+                            {!performance && !performanceLoading && !performanceError && (
+                                <p className="mt-4 rounded-2xl bg-white/55 px-4 py-5 text-center text-sm text-[#7D557A]">Generate an AI summary to see the current employee leaderboard.</p>
+                            )}
+                            {performanceLoading && <p className="mt-4 py-4 text-center text-sm text-[#7D557A]">Reviewing task performance…</p>}
+                            {performance && !performanceLoading && (
+                                <>
+                                    <p className="mt-4 rounded-2xl border border-[#6B4A6C]/10 bg-white/65 p-4 text-sm leading-relaxed text-[#3B293D]">{performance.summary}</p>
+                                    {performance.metrics?.length ? (
+                                        <div className="mt-4 overflow-x-auto rounded-2xl border border-[#6B4A6C]/10 bg-white/55">
+                                            <table className="w-full min-w-[700px] text-left text-sm">
+                                                <thead className="text-[11px] uppercase tracking-wide text-[#7D557A]">
+                                                    <tr>
+                                                        <th className="px-4 py-3">Rank / employee</th>
+                                                        <th className="px-4 py-3">Completed</th>
+                                                        <th className="px-4 py-3">Assigned</th>
+                                                        <th className="px-4 py-3">Completion</th>
+                                                        <th className="px-4 py-3">In progress</th>
+                                                        <th className="px-4 py-3">Overdue open</th>
+                                                        <th className="px-4 py-3">Reports</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    {performance.metrics.map((employee) => (
+                                                        <tr key={employee.employeeId || employee.employee} className="border-t border-[#6B4A6C]/10">
+                                                            <td className="px-4 py-3 font-medium"><span className="mr-2 inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#2B1A2D] text-xs text-[#C89BC0]">{employee.rank}</span>{employee.employee}</td>
+                                                            <td className="px-4 py-3">{employee.completedTasks}</td>
+                                                            <td className="px-4 py-3">{employee.assignedTasks}</td>
+                                                            <td className="px-4 py-3 font-semibold">{employee.completionRate}%</td>
+                                                            <td className="px-4 py-3">{employee.inProgressTasks}</td>
+                                                            <td className={`px-4 py-3 ${employee.overdueOpenTasks ? "font-medium text-[#B83A7A]" : ""}`}>{employee.overdueOpenTasks}</td>
+                                                            <td className="px-4 py-3">{employee.reportsSubmitted}</td>
+                                                        </tr>
+                                                    ))}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    ) : <p className="mt-3 text-sm text-[#7D557A]">No assigned tasks to rank yet.</p>}
+                                    <p className="mt-3 text-[11px] text-[#7D557A]">Ranking reflects recorded task completion rate, with task counts shown for context. It does not measure work quality or effort.</p>
+                                </>
+                            )}
+                        </section>
 
                         {/* team progress */}
                         <div className={`${card} bg-[#EFE4EC] lg:col-span-12`}>
