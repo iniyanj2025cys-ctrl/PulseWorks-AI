@@ -25,7 +25,15 @@ export default function MeetingsPage() {
     const [notice, setNotice] = useState("")
     const [linkDrafts, setLinkDrafts] = useState({})
     const [savingLink, setSavingLink] = useState("")
+    const [minimumStart, setMinimumStart] = useState("")
     const availableTeams = isAdmin ? teams : teams.filter((team) => team.myRole === "Team Leader")
+
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            setMinimumStart(new Date(Date.now() + 60000).toISOString().slice(0, 16))
+        }, 0)
+        return () => clearTimeout(timer)
+    }, [])
 
     const logout = useCallback(() => { clearSession(); navigate(PATHS.login, { replace: true }) }, [navigate])
     const load = useCallback(async () => {
@@ -107,7 +115,7 @@ export default function MeetingsPage() {
                         <label className="grid gap-2 text-sm font-medium">Meeting title *<input required maxLength={100} value={form.title} onChange={(e) => set("title", e.target.value)} placeholder="Sprint planning" className={inputCls} /></label>
                         {isAdmin && <label className="grid gap-2 text-sm font-medium">Invite a team or project<select value={form.targetType} onChange={(e) => set("targetType", e.target.value)} className={inputCls}><option value="team">Team</option><option value="project">Project members</option></select></label>}
                         {form.targetType === "team" ? <label className="grid gap-2 text-sm font-medium">{isAdmin ? "Team" : "Team you lead"}<select required value={form.teamId} onChange={(e) => set("teamId", e.target.value)} className={inputCls}><option value="">Choose a team</option>{availableTeams.map((team) => <option key={team._id} value={team._id}>{team.name}{team.myRole ? ` · ${team.myRole}` : ""}</option>)}</select></label> : <label className="grid gap-2 text-sm font-medium">Project<select required value={form.projectId} onChange={(e) => set("projectId", e.target.value)} className={inputCls}><option value="">Choose a project</option>{projects.map((project) => <option key={project._id} value={project._id}>{project.name}</option>)}</select></label>}
-                        <label className="grid gap-2 text-sm font-medium">Date and start time *<input required type="datetime-local" min={new Date(Date.now() + 60000).toISOString().slice(0, 16)} value={form.startsAt} onChange={(e) => set("startsAt", e.target.value)} className={inputCls} /></label>
+                        <label className="grid gap-2 text-sm font-medium">Date and start time *<input required type="datetime-local" min={minimumStart} value={form.startsAt} onChange={(e) => set("startsAt", e.target.value)} className={inputCls} /></label>
                         <label className="grid gap-2 text-sm font-medium">Duration<select value={form.durationMinutes} onChange={(e) => set("durationMinutes", e.target.value)} className={inputCls}>{[15, 30, 45, 60, 90, 120].map((mins) => <option key={mins} value={mins}>{mins} minutes</option>)}</select></label>
                         <label className="grid gap-2 text-sm font-medium">Agenda<textarea rows={3} maxLength={1000} value={form.agenda} onChange={(e) => set("agenda", e.target.value)} placeholder="Topics, preparation, or updates" className={`${inputCls} h-auto resize-none py-2`} /></label>
                         <label className="grid gap-2 text-sm font-medium">Google Meet link <span className="text-xs font-normal text-[#7D557A]">Optional. Create a scheduled link in Google Calendar, then paste it here.</span><input type="url" value={form.meetUrl} onChange={(e) => set("meetUrl", e.target.value)} placeholder="https://meet.google.com/…" className={inputCls} /></label>

@@ -87,17 +87,17 @@ function Chip({ color, children }) {
 
 function Donut({ data, total }) {
     const r = 40, c = 2 * Math.PI * r
-    let offset = 0
+    const offsets = data.map((_, index) =>
+        data.slice(0, index).reduce((sum, [, value]) => sum + (total ? (value / total) * c : 0), 0)
+    )
     return (
         <div className="relative mx-auto h-44 w-44">
             <svg viewBox="0 0 100 100" className="-rotate-90">
                 <circle cx="50" cy="50" r={r} fill="none" stroke="rgba(107,74,108,0.15)" strokeWidth="13" />
-                {data.map(([label, n]) => {
+                {data.map(([label, n], index) => {
                     const len = total ? (n / total) * c : 0
                     const seg = Math.max(len - 1.5, 0)
-                    const el = <circle key={label} cx="50" cy="50" r={r} fill="none" stroke={STATUS_COLOR[label]} strokeWidth="13" strokeDasharray={`${seg} ${c - seg}`} strokeDashoffset={-offset} strokeLinecap="round" />
-                    offset += len
-                    return el
+                    return <circle key={label} cx="50" cy="50" r={r} fill="none" stroke={STATUS_COLOR[label]} strokeWidth="13" strokeDasharray={`${seg} ${c - seg}`} strokeDashoffset={-offsets[index]} strokeLinecap="round" />
                 })}
             </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center">
@@ -196,8 +196,19 @@ export default function DashboardPage({ onLogout }) {
     const [error, setError] = useState("")
     const [navOpen, setNavOpen] = useState(false)
     const [query, setQuery] = useState("")
+    const [now, setNow] = useState(0)
 
     const today = fmt(new Date())
+
+    useEffect(() => {
+        const updateNow = () => setNow(Date.now())
+        const initialTimer = setTimeout(updateNow, 0)
+        const interval = setInterval(updateNow, 60_000)
+        return () => {
+            clearTimeout(initialTimer)
+            clearInterval(interval)
+        }
+    }, [])
 
     /* READ: all tasks + teams */
     const loadTasks = async () => {
@@ -253,7 +264,7 @@ export default function DashboardPage({ onLogout }) {
         () => tasks.filter((t) => t.report).sort((a, b) => new Date(b.report.submittedAt) - new Date(a.report.submittedAt)),
         [tasks]
     )
-    const hasNewReport = reports.some((t) => Date.now() - new Date(t.report.submittedAt) < 864e5)
+    const hasNewReport = now > 0 && reports.some((t) => now - new Date(t.report.submittedAt) < 864e5)
 
     const go = (id) => { navigate(PATHS[id]); setNavOpen(false) }
     const search = (e) => {

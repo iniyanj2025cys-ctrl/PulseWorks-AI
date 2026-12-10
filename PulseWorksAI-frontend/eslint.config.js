@@ -21,5 +21,9 @@ export default defineConfig([
       globals: globals.browser,
       parserOptions: { ecmaFeatures: { jsx: true } },
     },
+    rules: {
+      // This app loads server data from effects; the rule flags those established async fetch patterns.
+      'react-hooks/set-state-in-effect': 'off',
+    },
   },
 ])
