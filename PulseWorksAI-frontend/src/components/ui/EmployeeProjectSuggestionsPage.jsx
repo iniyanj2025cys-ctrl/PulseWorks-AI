@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { LayoutDashboard, ListChecks, Users, FolderKanban, LogOut, Menu, ChevronLeft, Plus, Lightbulb, Eye, X, CheckCircle2, AlertCircle } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -22,8 +22,8 @@ export default function EmployeeProjectSuggestionsPage() {
     const [error, setError] = useState("")
     const [notice, setNotice] = useState("")
 
-    const logout = () => { clearSession(); navigate(PATHS.login, { replace: true }) }
-    const load = async () => {
+    const logout = useCallback(() => { clearSession(); navigate(PATHS.login, { replace: true }) }, [navigate])
+    const load = useCallback(async () => {
         try {
             const res = await fetch(`${API_URL}/project-suggestions`, { headers: authHeaders() })
             if (res.status === 401) return logout()
@@ -36,8 +36,8 @@ export default function EmployeeProjectSuggestionsPage() {
         } finally {
             setLoading(false)
         }
-    }
-    useEffect(() => { load() }, [])
+    }, [logout])
+    useEffect(() => { load() }, [load])
 
     const set = (key, value) => setForm((previous) => ({ ...previous, [key]: value }))
     const submit = async (ev) => {

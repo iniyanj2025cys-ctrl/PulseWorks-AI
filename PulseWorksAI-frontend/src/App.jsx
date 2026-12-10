@@ -1,7 +1,3 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
 import './App.css'
 import CardDemo from './components/ui/cardcom'
 import EmployeeDashboard from './components/ui/EmployeeDashboard'
@@ -21,8 +17,6 @@ import EmployeeTeamsPage from './components/ui/EmployeeTeamsPage'
 import EmployeeProjectSuggestionsPage from './components/ui/EmployeeProjectSuggestionsPage'
 import MeetingsPage from './components/ui/MeetingsPage'
 import ProtectedRoute from "./components/ui/ProtectedRoute"
-
-import ChatWidget from './components/ui/ChatWidget'
 
 function App() {
 

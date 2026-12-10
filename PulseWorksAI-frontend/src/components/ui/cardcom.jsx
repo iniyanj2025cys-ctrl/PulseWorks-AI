@@ -27,7 +27,6 @@ import { API_URL, getToken, getUser, homeFor, isTokenExpired, saveSession } from
   lilac    #E3D1E1  - bottom of the right-side gradient
 
   Props (all optional):
-    onSignup()        -> opens the register page
     onLoginSuccess({ token, user })
                       -> only if you want to handle the redirect yourself. Without it the page
                          saves the session and redirects by role (admin -> /dashboard,
@@ -44,7 +43,7 @@ const inputClass =
 
 const errCls = "text-xs font-medium text-[#B83A7A]"
 
-export default function CardDemo({ onSignup, onLoginSuccess }) {
+export default function CardDemo({ onLoginSuccess }) {
     const navigate = useNavigate()
     const location = useLocation()
     const [role, setRole] = useState("employee")
