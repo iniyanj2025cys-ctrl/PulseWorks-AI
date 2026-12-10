@@ -28,7 +28,7 @@ import ChatWidget from "@/components/ui/ChatWidget"
     onNavigate(id), onEdit(id), onLogout()
 */
 
-const API_URL = "https://pulseworks-ai-final-iniya.onrender.com/api"
+const API_URL = import.meta.env.VITE_API_URL || "https://pulseworks-ai-final-iniya.onrender.com/api"
 const STATUSES = ["Pending", "Accepted", "In Progress", "Completed"]
 const PRIORITIES = ["Low", "Medium", "High"]
 const REFRESH_MS = 30000
@@ -173,6 +173,10 @@ export default function TaskManagementPage({ onNavigate, onEdit, onLogout }) {
     const [viewLoading, setViewLoading] = useState(false)
     const [summarizingId, setSummarizingId] = useState(null)
     const [summaryError, setSummaryError] = useState("")
+    const [reportQuestion, setReportQuestion] = useState("")
+    const [reportChat, setReportChat] = useState([])
+    const [reportQuestionBusy, setReportQuestionBusy] = useState(false)
+    const [reportQuestionError, setReportQuestionError] = useState("")
     const [deleting, setDeleting] = useState(null)     // task waiting for delete confirmation
     const [deleteBusy, setDeleteBusy] = useState(false)
 
@@ -216,6 +220,9 @@ export default function TaskManagementPage({ onNavigate, onEdit, onLogout }) {
     const openView = async (task) => {
         setViewing(task)
         setViewLoading(true)
+        setReportChat([])
+        setReportQuestion("")
+        setReportQuestionError("")
         try {
             const res = await fetch(`${API_URL}/tasks/${task._id}`, { headers: authHeaders() })
             if (res.status === 401) return handleLogout()
@@ -252,6 +259,37 @@ export default function TaskManagementPage({ onNavigate, onEdit, onLogout }) {
             setSummaryError(e instanceof TypeError ? "Cannot reach the server." : e.message || "Could not summarize this report")
         } finally {
             setSummarizingId(null)
+        }
+    }
+
+    const askReportQuestion = async (event) => {
+        event.preventDefault()
+        const question = reportQuestion.trim()
+        if (!viewing?.report?.url || !question || reportQuestionBusy) return
+        setReportQuestionBusy(true)
+        setReportQuestionError("")
+        try {
+            const res = await fetch(`${API_URL}/tasks/${viewing._id}/report/ask`, {
+                method: "POST",
+                headers: authHeaders({ "Content-Type": "application/json" }),
+                body: JSON.stringify({
+                    question,
+                    history: reportChat.slice(-6).map(({ role, content }) => ({ role, content })),
+                }),
+            })
+            const body = await res.json().catch(() => ({}))
+            if (res.status === 401) throw new Error(body.error || "Your session is no longer valid. Sign in again, then retry.")
+            if (!res.ok) throw new Error(body.error || "Could not answer from this report")
+            setReportChat((current) => [
+                ...current,
+                { role: "user", content: question },
+                { role: "assistant", content: body.answer, sources: body.sources || [] },
+            ])
+            setReportQuestion("")
+        } catch (e) {
+            setReportQuestionError(e instanceof TypeError ? "Cannot reach the server." : e.message || "Could not answer from this report")
+        } finally {
+            setReportQuestionBusy(false)
         }
     }
 
@@ -597,6 +635,41 @@ export default function TaskManagementPage({ onNavigate, onEdit, onLogout }) {
                                     {viewing.report.summary ? <p className="mt-3 whitespace-pre-wrap text-sm leading-6">{viewing.report.summary}</p> : <p className="mt-2 text-xs text-[#7D557A]">Generate a summary of the submitted report for a quick review.</p>}
                                     {viewing.report.summarizedAt && <p className="mt-2 text-[10px] text-[#7D557A]">Last summarized {prettyStamp(viewing.report.summarizedAt)}</p>}
                                 </div>
+                                {viewing.report.originalName?.toLowerCase().endsWith(".pdf") && (
+                                    <div className="mt-4 rounded-xl border border-[#D8C2D6] bg-[#F3EAF1] p-3">
+                                        <div className="flex items-center gap-2">
+                                            <Sparkles size={15} className="text-[#6B4A6C]" />
+                                            <div>
+                                                <p className="text-xs font-semibold tracking-wider text-[#6B4A6C]">ASK THIS REPORT</p>
+                                                <p className="mt-0.5 text-[10px] text-[#7D557A]">Answers use relevant passages retrieved from this PDF.</p>
+                                            </div>
+                                        </div>
+                                        {reportChat.length > 0 && (
+                                            <div aria-live="polite" className="mt-3 max-h-52 space-y-2 overflow-y-auto pr-1">
+                                                {reportChat.map((message, index) => (
+                                                    <div key={`${index}-${message.role}`} className={`rounded-xl px-3 py-2 text-sm ${message.role === "user" ? "ml-5 bg-white text-[#1F1220]" : "mr-3 bg-[#E8D6E6] text-[#2B1A2D]"}`}>
+                                                        <p className="whitespace-pre-wrap leading-5">{message.content}</p>
+                                                        {message.sources?.length > 0 && <p className="mt-1 text-[10px] font-medium text-[#6B4A6C]">Sources: {message.sources.map((source) => `Page ${source.page}`).join(", ")}</p>}
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                        {reportQuestionError && <p role="alert" className="mt-2 text-xs text-[#B83A7A]">{reportQuestionError}</p>}
+                                        <form onSubmit={askReportQuestion} className="mt-3 flex gap-2">
+                                            <input
+                                                value={reportQuestion}
+                                                onChange={(event) => setReportQuestion(event.target.value)}
+                                                maxLength={500}
+                                                placeholder="Ask a question about this report…"
+                                                aria-label="Ask a question about the submitted report"
+                                                className="h-10 min-w-0 flex-1 rounded-xl border border-[#D8C2D6] bg-white px-3 text-sm outline-none focus:border-[#8A5F88]"
+                                            />
+                                            <Button type="submit" disabled={reportQuestionBusy || !reportQuestion.trim()} className="h-10 rounded-xl bg-[#2B1A2D] px-4 text-xs text-[#F7F1F6] hover:bg-[#6B4A6C] disabled:opacity-60">
+                                                {reportQuestionBusy ? "Thinking…" : "Ask"}
+                                            </Button>
+                                        </form>
+                                    </div>
+                                )}
                             </>
                         ) : (
                             <p className="mt-2 text-sm text-[#7D557A]">The employee hasn't submitted a final report yet.</p>
