@@ -14,8 +14,6 @@ jobs:
   frontend:
     name: Lint and build frontend
     runs-on: ubuntu-latest
-    env:
-      SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
 
     steps:
       - name: Check out repository
@@ -80,16 +78,75 @@ jobs:
         working-directory: ${{ steps.frontend.outputs.dir }}
         run: npm run build
 
+  snyk:
+    name: Snyk security scan
+    runs-on: ubuntu-latest
+    env:
+      SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Find frontend package directory
+        id: frontend
+        shell: bash
+        run: |
+          frontend_dir=$(node <<'NODE'
+          const fs = require('fs');
+          const path = require('path');
+          const ignored = new Set(['.git', 'node_modules', 'dist', 'build']);
+
+          function findPackage(dir) {
+            const packagePath = path.join(dir, 'package.json');
+            if (fs.existsSync(packagePath)) {
+              try {
+                const pkg = JSON.parse(fs.readFileSync(packagePath, 'utf8'));
+                if (pkg.scripts?.build && pkg.scripts?.lint) return dir || '.';
+              } catch {}
+            }
+
+            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+              if (!entry.isDirectory() || ignored.has(entry.name)) continue;
+              const found = findPackage(path.join(dir, entry.name));
+              if (found) return found;
+            }
+            return null;
+          }
+
+          process.stdout.write(findPackage('.') || '');
+          NODE
+          )
+
+          if [ -z "$frontend_dir" ]; then
+            echo "::error::Could not find the frontend package.json."
+            exit 1
+          fi
+
+          echo "Using frontend directory: $frontend_dir"
+          echo "dir=$frontend_dir" >> "$GITHUB_OUTPUT"
+
+      - name: Install frontend dependencies
+        working-directory: ${{ steps.frontend.outputs.dir }}
+        run: npm install
+
       - name: Set up Snyk CLI
         if: ${{ env.SNYK_TOKEN != '' }}
         uses: snyk/actions/setup@master
 
-      - name: Scan dependencies with Snyk
+      - name: Scan frontend dependencies
         if: ${{ env.SNYK_TOKEN != '' }}
         working-directory: ${{ steps.frontend.outputs.dir }}
         run: snyk test --severity-threshold=high
-        env:
-          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+
+      - name: Explain skipped scan
+        if: ${{ env.SNYK_TOKEN == '' }}
+        run: echo "Snyk scan skipped. Add SNYK_TOKEN in GitHub Settings > Secrets and variables > Actions."
 
   backend:
     name: Run backend Jest tests
