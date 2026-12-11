@@ -11,6 +11,11 @@ const MAX_QUESTION_CHARS = 500;
 const MAX_HISTORY_MESSAGES = 6;
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
+const oneLine = (value, maxChars = MAX_QUESTION_CHARS) =>
+    (typeof value === "string" ? value : "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, maxChars);
 
 const xmlToText = (xml) => xml
     .replace(/<w:tab\s*\/?\s*>|<a:tab\s*\/?\s*>/g, "\t")
