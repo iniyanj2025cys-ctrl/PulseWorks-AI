@@ -5,6 +5,10 @@ const path = require("path");
 require("dotenv").config({
     path: path.join(__dirname, "uploads", ".env"),
 });
+console.log("Pinecone config:", {
+    apiKeySet: Boolean(process.env.PINECONE_API_KEY?.trim()),
+    indexSet: Boolean(process.env.PINECONE_INDEX?.trim()),
+});
 
 const logger = require("./config/logger");
 
