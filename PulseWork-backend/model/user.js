@@ -7,6 +7,8 @@ const userSchema = new mongoose.Schema(
         email: { type: String, required: true, unique: true, trim: true, lowercase: true },
         password: { type: String, required: true, minlength: 12, maxlength: 64, select: false }, // checked BEFORE hashing; never returned by default
         role: { type: String, enum: ["admin", "employee"], default: "employee" },
+        failedLoginAttempts: { type: Number, default: 0, min: 0, select: false },
+        lockUntil: { type: Date, default: null, select: false },
     },
     { timestamps: true }
 );
