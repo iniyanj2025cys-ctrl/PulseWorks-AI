@@ -342,22 +342,9 @@ export default function RegisterDemo({ onLogin }) {
                             {submitting ? "Creating account..." : "Create Account"} <ArrowRight size={17} />
                         </Button>
 
-                        {/* DIVIDER */}
-                        <div className="my-2 flex w-full items-center gap-4">
-                            <div className="h-px flex-1 bg-[#D8C2D6]"></div>
-                            <span className="text-sm text-[#7D557A]">or</span>
-                            <div className="h-px flex-1 bg-[#D8C2D6]"></div>
-                        </div>
 
-                        {/* GOOGLE */}
-                        <Button
-                            type="button"
-                            variant="outline"
-                            className="h-12 w-full rounded-xl border-[#D8C2D6] bg-white text-[#1F1220] transition hover:bg-[#F1E4EF] hover:text-[#1F1220]"
-                        >
-                            <span className="text-lg font-bold text-[#8A5F88]">G</span>
-                            Sign up with Google
-                        </Button>
+
+
 
                         {/* LOGIN LINK */}
                         <p className="mt-4 text-sm text-[#7D557A]">

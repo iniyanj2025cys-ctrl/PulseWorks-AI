@@ -317,14 +317,6 @@ export default function CardDemo({ onLoginSuccess }) {
                             {submitting ? "Signing in..." : `Sign in as ${role === "admin" ? "Admin" : "Employee"}`} <ArrowRight size={17} />
                         </Button>
 
-                        {/* DIVIDER */}
-                        <div className="my-2 flex w-full items-center gap-4">
-                            <div className="h-px flex-1 bg-[#D8C2D6]"></div>
-                            <span className="text-sm text-[#7D557A]">or</span>
-                            <div className="h-px flex-1 bg-[#D8C2D6]"></div>
-                        </div>
-
-                        {/* GOOGLE LOGIN */}
 
 
                         {/* CREATE ACCOUNT */}

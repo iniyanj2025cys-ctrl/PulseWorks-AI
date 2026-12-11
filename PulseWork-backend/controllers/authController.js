@@ -3,9 +3,6 @@ const User = require("../model/user");
 const Employee = require("../model/employees");
 const logger = require("../config/logger");
 
-const MAX_FAILED_LOGIN_ATTEMPTS = 5;
-const LOCKOUT_DURATION_MS = 15 * 60 * 1000;
-
 const signToken = (user) =>
     jwt.sign({ id: user._id, role: user.role }, process.env.JWT_SECRET, {
         expiresIn: process.env.JWT_EXPIRES_IN || "1d",
@@ -48,61 +45,19 @@ const login = async (req, res) => {
     try {
         const { email, password, role } = req.body; // cleaned by validate(loginSchema); role = choice on the login page (optional)
 
-        const user = await User.findOne({ email }).select("+password +failedLoginAttempts +lockUntil");
+        const user = await User.findOne({ email }).select("+password");
         // same message for "no such user" and "wrong password"
         if (!user) {
             logger.auditReq(req, "login_failed", { email: logger.maskEmail(email), reason: "account_not_found" }, "warn");
             return res.status(401).json({ error: "Invalid email or password" });
         }
-        if (user.lockUntil && user.lockUntil.getTime() > Date.now()) {
-            logger.auditReq(req, "login_blocked", {
-                userId: String(user._id),
-                email: logger.maskEmail(email),
-                reason: "account_locked",
-                lockUntil: user.lockUntil.toISOString(),
-            }, "warn");
-            return res.status(423).json({
-                error: "Account locked after 5 failed login attempts. Try again in 15 minutes.",
-                lockedUntil: user.lockUntil,
-            });
-        }
-        // Expired locks reset the counter so the user gets a fresh set of attempts.
-        if (user.lockUntil && user.lockUntil.getTime() <= Date.now()) {
-            user.failedLoginAttempts = 0;
-            user.lockUntil = null;
-        }
         if (!(await user.comparePassword(password))) {
-            user.failedLoginAttempts = (user.failedLoginAttempts || 0) + 1;
-            const attemptsRemaining = Math.max(0, MAX_FAILED_LOGIN_ATTEMPTS - user.failedLoginAttempts);
-            if (user.failedLoginAttempts >= MAX_FAILED_LOGIN_ATTEMPTS) {
-                user.lockUntil = new Date(Date.now() + LOCKOUT_DURATION_MS);
-            }
-            await user.save();
-            logger.auditReq(req, user.lockUntil ? "account_locked" : "login_failed", {
+            logger.auditReq(req, "login_failed", {
                 userId: String(user._id),
                 email: logger.maskEmail(email),
-                reason: user.lockUntil ? "failed_password_limit" : "invalid_password",
-                attempts: user.failedLoginAttempts,
-                attemptsRemaining,
-                ...(user.lockUntil ? { lockUntil: user.lockUntil.toISOString() } : {}),
+                reason: "invalid_password",
             }, "warn");
-            if (user.lockUntil) {
-                return res.status(423).json({
-                    error: "Account locked after 5 failed login attempts. Try again in 15 minutes.",
-                    lockedUntil: user.lockUntil,
-                });
-            }
-            return res.status(401).json({
-                error: "Invalid email or password",
-                attemptsRemaining,
-            });
-        }
-        // A correct password clears previous failures, even when the user selected
-        // the wrong role on the login screen.
-        if (user.failedLoginAttempts || user.lockUntil) {
-            user.failedLoginAttempts = 0;
-            user.lockUntil = null;
-            await user.save();
+            return res.status(401).json({ error: "Invalid email or password" });
         }
         if (role && role !== user.role) {
             // only reached with the correct password, so it is safe to tell them which role to pick
