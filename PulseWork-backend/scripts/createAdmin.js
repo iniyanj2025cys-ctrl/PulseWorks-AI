@@ -11,7 +11,6 @@ require("dotenv").config({ path: path.join(__dirname, "..", "uploads", ".env") }
 const mongoose = require("mongoose");
 const mongoDB = require("../config/dbConfig");
 const User = require("../model/user");
-const { passwordChecks } = require("../validators/passwordRules");
 
 const reset = process.argv.includes("--reset");
 
@@ -24,18 +23,6 @@ const reset = process.argv.includes("--reset");
 
     const email = ADMIN_EMAIL.trim().toLowerCase();
     console.log("Admin email read from .env :", email);
-    console.log("Password length read       :", ADMIN_PASSWORD.length, "characters");
-    if (ADMIN_PASSWORD.length < 12) {
-        console.warn("  ! Passwords need 12+ characters. If yours is longer, a '#' in the .env value may have cut it short - wrap the value in double quotes.");
-    }
-
-    const weak = passwordChecks(ADMIN_PASSWORD, { name: ADMIN_NAME, email: ADMIN_EMAIL }).filter((c) => !c.ok);
-    if (weak.length > 0) {
-        console.error("\nADMIN_PASSWORD is too weak. It needs:");
-        weak.forEach((c) => console.error("  - " + c.label));
-        console.error("\nChange it in uploads/.env and run this again.");
-        process.exit(1);
-    }
 
     await mongoDB();
     console.log("Database                   :", mongoose.connection.name);
@@ -43,13 +30,17 @@ const reset = process.argv.includes("--reset");
     let user = await User.findOne({ email }).select("+password");
 
     if (!user) {
-        user = await User.create({ name: ADMIN_NAME, email, password: ADMIN_PASSWORD, role: "admin" });
+        user = new User({ name: ADMIN_NAME, email, password: ADMIN_PASSWORD, role: "admin" });
+        // Keep the general user-schema password policy for app registrations, but let
+        // the operator choose the admin password stored in this deployment's env.
+        // The pre-save hook still hashes the password when validation is bypassed here.
+        await user.save({ validateBeforeSave: false });
         console.log("\n✔ Admin created:", email);
     } else if (reset) {
         user.name = ADMIN_NAME;
         user.role = "admin";
         user.password = ADMIN_PASSWORD; // hashed automatically on save
-        await user.save();
+        await user.save({ validateBeforeSave: false });
         console.log("\n✔ Admin updated (password, role and name reset from .env):", email);
     } else {
         console.log("\nAn account with this email already exists (role:", user.role + ")");
