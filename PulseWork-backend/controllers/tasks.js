@@ -7,6 +7,7 @@ const Project = require("../model/project");
 const { getEmployeeFor } = require("../utils/taskAccess");
 const cloudinary = require("../config/cloudinaryConfig");
 const { notify } = require("../services/notify");
+const { removeReportVectors } = require("../services/reportRagService");
 
 /* ---------- helpers ---------- */
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -21,13 +22,22 @@ const uploadToCloudinary = (buffer, options) =>
 
 // best-effort delete of a report file on Cloudinary (never throws)
 const removeReportFile = async (report) => {
-    if (!report || !report.publicId) return;
-    try {
-        await cloudinary.uploader.destroy(report.publicId, {
-            resource_type: report.resourceType || "image",
-        });
-    } catch (e) {
-        console.error("Could not delete old report from Cloudinary:", e.message);
+    if (!report) return;
+    if (report.publicId) {
+        try {
+            await cloudinary.uploader.destroy(report.publicId, {
+                resource_type: report.resourceType || "image",
+            });
+        } catch (e) {
+            console.error("Could not delete old report from Cloudinary:", e.message);
+        }
+    }
+    if (report.ragNamespace) {
+        try {
+            await removeReportVectors(report);
+        } catch (e) {
+            console.error("Could not delete old report vectors from Pinecone:", e.message);
+        }
     }
 };
 

@@ -16,6 +16,9 @@ const reportSchema = new mongoose.Schema(
         summary: { type: String, maxlength: 4000, default: "" },
         summarizedAt: { type: Date, default: null },
         summarizedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+        ragVersion: { type: String, default: null },
+        ragNamespace: { type: String, default: null },
+        ragIndexedAt: { type: Date, default: null },
     },
     { _id: false }
 );

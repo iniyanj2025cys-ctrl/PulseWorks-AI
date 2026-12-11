@@ -1,16 +1,14 @@
 const path = require("path");
 const { inflateRawSync } = require("zlib");
 const mongoose = require("mongoose");
-const { PDFParse } = require("pdf-parse");
 const Task = require("../model/tasks");
 const { generate } = require("../services/aiService");
+const { searchTaskReport } = require("../services/reportRagService");
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const MAX_TEXT_CHARS = 30000;
 const MAX_QUESTION_CHARS = 500;
 const MAX_HISTORY_MESSAGES = 6;
-const reportChunkCache = new Map();
-const STOP_WORDS = new Set(["the", "and", "for", "with", "from", "this", "that", "what", "when", "where", "which", "who", "whom", "about", "does", "did", "are", "was", "were", "have", "has", "had", "can", "could", "would", "should", "into", "onto", "then", "than", "you", "your", "our", "their", "they", "them", "how", "why", "its", "all", "any", "not", "but", "also", "there", "here", "being", "been", "will", "shall", "may", "might", "must", "more", "most", "some", "such", "each", "other", "only", "very", "report", "pdf", "please", "tell", "explain", "describe", "summarize", "summary", "mention", "list", "give", "show", "find", "based", "according", "use", "used", "using", "provide", "provided", "document", "file"]);
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
@@ -146,81 +144,6 @@ const summarizeReport = async (req, res) => {
     }
 };
 
-const normalizeQuestionTokens = (value) => (String(value || "").toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || [])
-    .filter((token) => !STOP_WORDS.has(token));
-
-const chunkPdfPages = (pages, chunkSize = 1100, overlap = 160) => {
-    const chunks = [];
-    for (const page of pages) {
-        const text = String(page.text || "").replace(/\s+/g, " ").trim();
-        for (let start = 0; start < text.length; start += chunkSize - overlap) {
-            const excerpt = text.slice(start, start + chunkSize).trim();
-            if (excerpt) chunks.push({ page: page.num, text: excerpt });
-        }
-    }
-    return chunks;
-};
-
-const getReportChunks = async (report) => {
-    const cacheKey = `${report.publicId || report.url}:${new Date(report.submittedAt || 0).getTime()}`;
-    const cached = reportChunkCache.get(cacheKey);
-    if (cached && cached.expiresAt > Date.now()) {
-        reportChunkCache.delete(cacheKey);
-        reportChunkCache.set(cacheKey, cached);
-        return cached.chunks;
-    }
-
-    if (path.extname(report.originalName || "").toLowerCase() !== ".pdf") {
-        throw fail(415, "Questions are currently supported for PDF final reports.");
-    }
-    const data = await downloadReport(report.url);
-
-    const parser = new PDFParse({ data: new Uint8Array(data) });
-    let pages;
-    try {
-        const parsed = await parser.getText();
-        pages = parsed.pages.map(({ num, text }) => ({ num, text }));
-    } finally {
-        await parser.destroy();
-    }
-
-    const chunks = chunkPdfPages(pages);
-    if (!chunks.length) throw fail(422, "No searchable text was found in this PDF. It may be a scanned image PDF.");
-    reportChunkCache.set(cacheKey, { chunks, expiresAt: Date.now() + 15 * 60 * 1000 });
-    while (reportChunkCache.size > 20) reportChunkCache.delete(reportChunkCache.keys().next().value);
-    return chunks;
-};
-
-// Lightweight BM25-style retrieval over extracted PDF chunks; retrieved passages ground the AI answer.
-const retrieveRelevantChunks = (chunks, question, maxResults = 5) => {
-    const queryTokens = normalizeQuestionTokens(question);
-    if (!queryTokens.length) return [];
-    const documents = chunks.map((chunk) => {
-        const tokens = normalizeQuestionTokens(chunk.text);
-        const frequencies = new Map();
-        tokens.forEach((token) => frequencies.set(token, (frequencies.get(token) || 0) + 1));
-        return { chunk, tokens, frequencies };
-    });
-    const documentFrequency = new Map();
-    for (const term of new Set(queryTokens)) {
-        documentFrequency.set(term, documents.filter((doc) => doc.frequencies.has(term)).length);
-    }
-    const averageLength = documents.reduce((sum, doc) => sum + doc.tokens.length, 0) / Math.max(documents.length, 1);
-    const scored = documents.map((doc) => {
-        let score = 0;
-        for (const term of new Set(queryTokens)) {
-            const frequency = doc.frequencies.get(term) || 0;
-            if (!frequency) continue;
-            const df = documentFrequency.get(term) || 0;
-            const inverse = Math.log(1 + (documents.length - df + 0.5) / (df + 0.5));
-            const lengthNorm = 1.2 * (1 - 0.75 + 0.75 * (doc.tokens.length / Math.max(averageLength, 1)));
-            score += inverse * ((frequency * 2.2) / (frequency + lengthNorm));
-        }
-        return { ...doc.chunk, score };
-    }).filter((item) => item.score > 0);
-    return scored.sort((a, b) => b.score - a.score).slice(0, maxResults);
-};
-
 // POST /api/tasks/:id/report/ask { question, history } (admin only)
 const answerReportQuestion = async (req, res) => {
     try {
@@ -228,22 +151,20 @@ const answerReportQuestion = async (req, res) => {
         const question = oneLine(req.body?.question, MAX_QUESTION_CHARS);
         if (!question) return res.status(400).json({ error: "Enter a question about the report." });
 
-        const task = await Task.findById(req.params.id).select("report").lean();
+        const task = await Task.findById(req.params.id).select("report");
         if (!task) return res.status(404).json({ error: "Task not found" });
         if (!task.report?.url) return res.status(404).json({ error: "This task has no submitted report." });
 
-        const chunks = await getReportChunks(task.report);
         const contextQuestion = [
             ...(Array.isArray(req.body?.history) ? req.body.history.filter((message) => message?.role === "user" && typeof message.content === "string").slice(-2).map((message) => oneLine(message.content, MAX_QUESTION_CHARS)) : []),
             question,
         ].join(" ");
-        const relevant = retrieveRelevantChunks(chunks, contextQuestion);
+        const relevant = await searchTaskReport(task, contextQuestion);
         if (!relevant.length) {
             return res.json({ answer: "I couldn't find relevant text in this PDF to answer that. Try rephrasing your question using terms from the report.", sources: [] });
         }
 
-        const sources = [...new Map(relevant.map((item) => [item.page, item.page])).values()]
-            .map((page) => ({ page }));
+        const sources = [...new Set(relevant.map((item) => item.page))].map((page) => ({ page }));
         const excerpts = relevant.map((item, index) => `[Source ${index + 1} · Page ${item.page}]\n${item.text}`).join("\n\n");
         const history = Array.isArray(req.body?.history)
             ? req.body.history
@@ -269,6 +190,7 @@ const answerReportQuestion = async (req, res) => {
         res.json({ answer: cleanAnswer, sources });
     } catch (error) {
         if (error.status) return res.status(error.status).json({ error: error.message });
+        if (error.code === "PINECONE_NOT_CONFIGURED") return res.status(503).json({ error: "Pinecone is not configured. Set PINECONE_API_KEY and PINECONE_INDEX on the backend." });
         if (error.code === "AI_NOT_CONFIGURED") return res.status(503).json({ error: "The AI assistant is not configured on the server." });
         console.error("Final report question answering error:", error);
         res.status(502).json({ error: "Could not answer from this report right now. Please try again." });
