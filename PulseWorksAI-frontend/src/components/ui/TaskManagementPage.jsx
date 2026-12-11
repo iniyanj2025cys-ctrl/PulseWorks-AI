@@ -28,7 +28,7 @@ import ChatWidget from "@/components/ui/ChatWidget"
     onNavigate(id), onEdit(id), onLogout()
 */
 
-const API_URL = "https://pulseworks-ai-finalproject.onrender.com/api"
+const API_URL = "https://pulseworks-ai-final-iniya.onrender.com/api"
 const STATUSES = ["Pending", "Accepted", "In Progress", "Completed"]
 const PRIORITIES = ["Low", "Medium", "High"]
 const REFRESH_MS = 30000

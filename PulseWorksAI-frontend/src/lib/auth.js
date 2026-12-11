@@ -1,5 +1,5 @@
 // src/lib/auth.js  – one place for login session handling
-export const API_URL = "https://pulseworks-ai-finalproject.onrender.com/api"
+export const API_URL = "https://pulseworks-ai-final-iniya.onrender.com/api"
 
 const KEYS = ["token", "user", "employeeName"]
 
