@@ -146,11 +146,13 @@ const summarizeReport = async (req, res) => {
 
 // POST /api/tasks/:id/report/ask { question, history } (admin only)
 const answerReportQuestion = async (req, res) => {
+    let stage = "validate request";
     try {
         if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ error: "Invalid task id" });
         const question = oneLine(req.body?.question, MAX_QUESTION_CHARS);
         if (!question) return res.status(400).json({ error: "Enter a question about the report." });
 
+        stage = "load task and report";
         const task = await Task.findById(req.params.id).select("report");
         if (!task) return res.status(404).json({ error: "Task not found" });
         if (!task.report?.url) return res.status(404).json({ error: "This task has no submitted report." });
@@ -159,6 +161,7 @@ const answerReportQuestion = async (req, res) => {
             ...(Array.isArray(req.body?.history) ? req.body.history.filter((message) => message?.role === "user" && typeof message.content === "string").slice(-2).map((message) => oneLine(message.content, MAX_QUESTION_CHARS)) : []),
             question,
         ].join(" ");
+        stage = "extract PDF, index chunks, and search Pinecone";
         const relevant = await searchTaskReport(task, contextQuestion);
         if (!relevant.length) {
             return res.json({ answer: "I couldn't find relevant text in this PDF to answer that. Try rephrasing your question using terms from the report.", sources: [] });
@@ -175,6 +178,7 @@ const answerReportQuestion = async (req, res) => {
         while (history.length && history[0].role !== "user") history.shift();
         if (history.length && history[history.length - 1].role !== "assistant") history.pop();
 
+        stage = "generate answer with AI provider";
         const answer = await generate({
             system: [
                 "You answer questions about a submitted final report using retrieved passages from its PDF.",
@@ -189,10 +193,22 @@ const answerReportQuestion = async (req, res) => {
         if (!cleanAnswer) return res.status(502).json({ error: "The AI returned an empty answer. Please try again." });
         res.json({ answer: cleanAnswer, sources });
     } catch (error) {
-        if (error.status) return res.status(error.status).json({ error: error.message });
-        if (error.code === "PINECONE_NOT_CONFIGURED") return res.status(503).json({ error: "Pinecone is not configured. Set PINECONE_API_KEY and PINECONE_INDEX on the backend." });
-        if (error.code === "AI_NOT_CONFIGURED") return res.status(503).json({ error: "The AI assistant is not configured on the server." });
-        console.error("Final report question answering error:", error);
+        const status = Number(error.status || error.statusCode || error.response?.status) || undefined;
+        const code = error.code || error.error?.code;
+        const message = String(error.message || error.error?.message || "Unknown error").slice(0, 500);
+        const details = { stage, name: error.name, code, status, message };
+        if (req.log) req.log.error("Report RAG request failed", details);
+        else console.error("Report RAG request failed", details);
+
+        if (stage.includes("Pinecone") && (status === 401 || status === 403)) {
+            return res.status(503).json({ error: "Pinecone rejected the backend API key or access. Check PINECONE_API_KEY and its project permissions on Render." });
+        }
+        if (stage === "generate answer with AI provider" && (status === 401 || status === 403 || /API key not valid|API_KEY_INVALID|UNAUTHENTICATED/i.test(message))) {
+            return res.status(503).json({ error: "The AI provider rejected its key. Check GEMINI_API_KEY and AI_PROVIDER on Render." });
+        }
+        if (status) return res.status(status).json({ error: message });
+        if (code === "PINECONE_NOT_CONFIGURED") return res.status(503).json({ error: "Pinecone is not configured. Set PINECONE_API_KEY and PINECONE_INDEX on the backend." });
+        if (code === "AI_NOT_CONFIGURED") return res.status(503).json({ error: "The AI assistant is not configured on the server." });
         res.status(502).json({ error: "Could not answer from this report right now. Please try again." });
     }
 };
