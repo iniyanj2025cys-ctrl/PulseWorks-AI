@@ -325,14 +325,7 @@ export default function CardDemo({ onLoginSuccess }) {
                         </div>
 
                         {/* GOOGLE LOGIN */}
-                        <Button
-                            type="button"
-                            variant="outline"
-                            className="h-12 w-full rounded-xl border-[#D8C2D6] bg-white text-[#1F1220] transition hover:bg-[#F1E4EF] hover:text-[#1F1220]"
-                        >
-                            <span className="text-lg font-bold text-[#8A5F88]">G</span>
-                            Sign in with Google
-                        </Button>
+
 
                         {/* CREATE ACCOUNT */}
                         <p className="mt-4 text-sm text-[#7D557A]">
