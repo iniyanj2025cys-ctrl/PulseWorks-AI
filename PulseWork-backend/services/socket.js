@@ -10,8 +10,7 @@ const logger = require("../config/logger");
 let io = null;
 
 const allowedOrigins = (
-    process.env.CLIENT_URL ||
-    "http://localhost:5173,http://localhost:5174"
+    process.env.CLIENT_URL
 )
     .split(",")
     .map((origin) => origin.trim())
